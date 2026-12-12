@@ -4,7 +4,7 @@ import test from "node:test";
 import { Pool } from "pg";
 
 import { createBracket } from "@/lib/workquiz/bracket";
-import { ensureStore, readStore } from "@/lib/workquiz/store";
+import { ensureStore, readStore, writeStore } from "@/lib/workquiz/store";
 
 // As with the rest of this suite, use a disposable PostgreSQL database only.
 // Keep the migration fixture separate even from the usual test tables.
@@ -32,8 +32,10 @@ test("legacy PostgreSQL upgrade rolls back on mismatch, preserves the store and 
       match.votes.push({ id: match.id, entrantId: match.entrantAId!,
         rosterMemberId: bracket.rosterMembers[0].id, createdAt: bracket.rounds[0].startsAt });
       bracket.voterBindings = { browser: bracket.rosterMembers[0].id };
+      bracket.isCurrentPublic = true;
       const original = JSON.parse(JSON.stringify({
-        brackets: [bracket], adminSessionsValidAfter: "2026-01-01T00:00:00.000Z",
+        brackets: [bracket, { ...bracket, id: "later", publicToken: "second", isCurrentPublic: false }],
+        adminSessionsValidAfter: "2026-01-01T00:00:00.000Z",
       }));
       // Return this isolated schema to the legacy layout with a populated row.
       await pool.query(`
@@ -54,6 +56,10 @@ test("legacy PostgreSQL upgrade rolls back on mismatch, preserves the store and 
       await assert.rejects(pool.query("UPDATE workquiz_store SET data='{}'"), /WorkQuiz migrated/);
       assert.deepEqual(JSON.parse(await legacy()), original);
       globalThis.__workquizPgEnsured = undefined;
+      assert.deepEqual(await readStore(), original);
+      // A v1 import can contain games added after the selected tournament.
+      await writeStore({ brackets: [] });
+      await writeStore(original);
       assert.deepEqual(await readStore(), original);
     } finally {
       globalThis.__workquizPgPool = priorPool;

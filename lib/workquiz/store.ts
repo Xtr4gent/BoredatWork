@@ -254,7 +254,7 @@ export async function updateStore(mutator: Mutation, scope: Scope = "all") {
   const result = await transaction(async (client) => {
     const store = await load(client, scope, true);
     const before = new Map(store.brackets.map((game) => [game.id, {
-      data: JSON.stringify(game), due: nextTransition(game),
+      data: JSON.stringify(game), due: nextTransition(game), current: onVoting(game),
     }]));
     const metadata = JSON.stringify({ ...store, brackets: undefined });
     const next = await mutator(repairStore(store).store);
@@ -271,8 +271,13 @@ export async function updateStore(mutator: Mutation, scope: Scope = "all") {
         }
       }
     }
-    // Release the old current flag before assigning the new one.
-    for (const game of [...brackets].sort((a,b) => Number(onVoting(a)) - Number(onVoting(b)))) {
+    // Save the previous current row first to release its unique flag. Keep new
+    // inserts in backup order, even when the current game is in the middle.
+    const priorCurrent = brackets.find((game) => before.get(game.id)?.current);
+    const ordered = priorCurrent
+      ? [priorCurrent, ...brackets.filter((game) => game !== priorCurrent)]
+      : brackets;
+    for (const game of ordered) {
       const previous = before.get(game.id);
       if (previous?.data === JSON.stringify(game)) continue;
       if (!previous && scope !== "all") throw new Error("Cannot insert in a scoped update");
