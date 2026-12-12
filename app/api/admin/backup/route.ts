@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * session is checked again here because this hands over all the data at
  * once: it must not depend on the proxy's path list staying correct.
  *
- * To restore, the `store` value is what the database row holds.
+ * The v1 envelope also restores into a fresh database with per-game storage.
  */
 export async function GET(request: NextRequest) {
   const session = request.cookies.get(ADMIN_AUTH.sessionCookie)?.value;

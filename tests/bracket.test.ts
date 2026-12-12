@@ -1,3 +1,4 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -8,7 +9,6 @@ import {
   buildPreviewSnapshot,
   buildPublicSnapshot,
   buildSnapshot,
-  castVote,
   claimVoterIdentity,
   clearMatchupVote,
   createBracket,
@@ -50,7 +50,7 @@ async function bindAndCastVote(params: {
     return store;
   });
 
-  return castVote({
+  return castCurrentVote({
     publicToken: params.publicToken,
     browserToken,
     matchupSlot: params.matchupSlot,
@@ -994,7 +994,7 @@ test("final ties wait for admin tie-breaker choice before crowning a champion", 
   assert.equal(resolved.rounds[0].matchups[0].winnerEntrantId, final.entrantBId);
 });
 
-test("admin snapshot includes previous completed topics and winners", async () => {
+test("live admin snapshot omits unused history while the history list retains winners", async () => {
   await resetStore();
   const { bracket: current, adminToken } = await createBracket({
     title: "Current Bracket",
@@ -1026,10 +1026,12 @@ test("admin snapshot includes previous completed topics and winners", async () =
 
   const snapshot = await buildAdminSnapshot(current, adminToken);
 
-  assert.equal(snapshot.adminHistory?.length, 1);
-  assert.equal(snapshot.adminHistory?.[0].title, "Previous Bracket");
-  assert.equal(snapshot.adminHistory?.[0].winnerName, "Kit Kat");
-  assert.equal(snapshot.adminHistory?.[0].tournamentDate, previous.rounds[0].startsAt);
+  assert.equal(snapshot.adminHistory, undefined);
+  const history = await listBracketHistory();
+  assert.equal(history.length, 1);
+  assert.equal(history[0].title, "Previous Bracket");
+  assert.equal(history[0].winnerName, "Kit Kat");
+  assert.equal(history[0].tournamentDate, previous.rounds[0].startsAt);
 });
 
 test("listBracketHistory returns championed brackets in newest-first tournament date order", async () => {
@@ -1188,7 +1190,7 @@ test("status route falls back to the single real landing tournament when history
 
 test("addRosterMembers appends voters mid-tournament and updates turnout totals", async () => {
   await resetStore();
-  const { bracket, adminToken } = await createBracket({
+  const { adminToken } = await createBracket({
     title: "Midgame Roster",
     seedingMode: "manual",
     entrants: ["Mars", "Twix"],
@@ -1214,7 +1216,7 @@ test("addRosterMembers appends voters mid-tournament and updates turnout totals"
 
 test("addRosterMembers lets new voters claim a name and vote in the live round", async () => {
   await resetStore();
-  const { bracket, adminToken } = await createBracket({
+  const { adminToken } = await createBracket({
     title: "Midgame Vote",
     seedingMode: "manual",
     entrants: ["Mars", "Twix"],

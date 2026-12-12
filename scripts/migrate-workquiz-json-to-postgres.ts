@@ -1,49 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ensureStore, updateStore } from "@/lib/workquiz/store";
+import type { StoreShape } from "@/lib/workquiz/types";
 
-import { Pool } from "pg";
-
-import { StoreShape } from "@/lib/workquiz/types";
-
-const sourcePath = process.argv[2] ?? path.join(process.cwd(), "data", "workquiz.json");
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required to migrate WorkQuiz data to Postgres.");
+async function main() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
+  const source = process.argv[2] ?? path.join(process.cwd(), "data", "workquiz.json");
+  const parsed = JSON.parse(fs.readFileSync(source, "utf8"));
+  const store: StoreShape = parsed?.kind === "boredatwork-backup" && parsed.version === 1 ? parsed.store : parsed;
+  if (!Array.isArray(store?.brackets) || !store.brackets.length) throw new Error("Expected a nonempty tournament backup.");
+  await ensureStore();
+  await updateStore((current) => {
+    if (current.brackets.length || current.adminSessionsValidAfter) {
+      throw new Error("Restore requires an empty database. Existing tournaments were left intact.");
+    }
+    return store;
+  });
+  console.log(`Imported ${store.brackets.length} tournaments.`);
 }
 
-if (!fs.existsSync(sourcePath)) {
-  throw new Error(`WorkQuiz JSON store not found: ${sourcePath}`);
-}
-
-const store = JSON.parse(fs.readFileSync(sourcePath, "utf8")) as StoreShape;
-
-if (!Array.isArray(store.brackets)) {
-  throw new Error("Invalid WorkQuiz JSON store: expected a brackets array.");
-}
-
-const pool = new Pool({ connectionString: databaseUrl });
-
-try {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS workquiz_store (
-      id text PRIMARY KEY,
-      data jsonb NOT NULL,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )
-  `);
-
-  await pool.query(
-    `
-      INSERT INTO workquiz_store (id, data, updated_at)
-      VALUES ($1, $2::jsonb, now())
-      ON CONFLICT (id)
-      DO UPDATE SET data = EXCLUDED.data, updated_at = now()
-    `,
-    ["default", JSON.stringify(store)],
-  );
-
-  console.log(`Migrated ${store.brackets.length} WorkQuiz bracket(s) from ${sourcePath} to Postgres.`);
-} finally {
-  await pool.end();
-}
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : "Import failed");
+  process.exitCode = 1;
+}).finally(() => globalThis.__workquizPgPool?.end());

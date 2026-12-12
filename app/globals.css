@@ -1,4 +1,6 @@
 :root {
+  --font-body: "DM Sans Variable";
+  --font-display: "Syne Variable";
   --bg: #0d0d10;
   --bg-2: #111116;
   --paper: #18181f;
@@ -631,7 +633,7 @@ button {
 .lp-hero__h1 {
   font-family: var(--font-display), sans-serif;
   font-weight: 700;
-  font-size: clamp(4rem, 10vw, 8rem);
+  font-size: clamp(4rem, 9.25vw, 7.4rem);
   line-height: 0.88;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -3176,4 +3178,70 @@ button {
     grid-template-columns: 1fr;
     gap: 2px;
   }
+}
+
+/* Keep the example readable on the same dark surfaces as the real draw. */
+.live-strip--on, .lp-topic-card__tag--win, .lp-bracket__opt--win {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--bg));
+}
+.lp-bracket__opt--champ {
+  background: var(--accent);
+  color: var(--text-invert);
+  border-color: var(--accent);
+}
+.lp-bracket__opt--lose { opacity: 1; background: var(--paper-2); color: var(--muted); }
+.lp-bracket__col, .lp-hero > *, .bw-admin-content, .bw-tournament-row > * { min-width: 0; }
+.lp-bracket__opt, .lp-topic-card, .lp-cta-panel, .live-strip, .bw-roster-btn,
+.bw-topic-title, .bw-vote-card-name, .bw-history-topic, .bw-admin-content { overflow-wrap: anywhere; }
+.lp-ticker__track { width: max-content; }
+.live-strip__link { flex-shrink: 0; }
+.bw-ballot-progress { margin-top: 12px; color: var(--bw-lime); font-weight: 700; }
+.bw-nav-identity { max-width: 56%; min-height: 44px; }
+.bw-nav-identity span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bw-nav-avatar { flex-shrink: 0; }
+.bw-admin-app .bw-sidebar-live-dot { animation: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 850px) {
+  .bw-admin-nav { flex-wrap: wrap; height: auto; gap: 8px; padding: 10px 16px; }
+  .bw-admin-nav .bw-nav-logo { margin-right: auto; }
+  .bw-admin-nav .bw-nav-tabs { display: flex; order: 3; width: 100%; }
+  .bw-admin-nav .bw-nav-tab { padding: 10px 12px; }
+  .bw-admin-nav .bw-btn { padding: 9px 10px; }
+  .bw-admin-main { flex-direction: column; }
+  .bw-sidebar {
+    display: flex; flex-direction: row; position: static; width: 100%; height: auto;
+    padding: 10px 16px; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--bw-border);
+  }
+  .bw-sidebar-back { display: none; }
+  .bw-sidebar-tournament {
+    display: flex; align-items: center; flex-wrap: wrap; width: 100%; margin: 0; padding: 4px 0 10px;
+  }
+  .bw-sidebar-tournament-title { overflow-wrap: anywhere; }
+  .bw-sidebar-link { width: auto; flex: 1 0 auto; justify-content: center; min-height: 44px; white-space: nowrap; }
+  .bw-sidebar-live-dot { margin-left: 0; }
+  .bw-admin-content { padding: 24px 16px; }
+  .bw-panel-title { font-size: clamp(26px, 7vw, 38px); }
+  .bw-tournament-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .shell { width: calc(100% - 32px); }
+  .lp-hero { padding-block: 2rem; gap: 1.75rem; grid-template-columns: minmax(0, 1fr); }
+  .lp-hero__h1 { font-size: clamp(2.75rem, 16vw, 6rem); letter-spacing: -0.03em; }
+  .lp-hero__sub { font-size: 1rem; margin-bottom: 1.25rem; }
+  .lp-bracket-card { padding: 16px; }
+  .lp-bracket { gap: 4px; }
+  .lp-bracket__opt { padding: 7px 4px; font-size: 0.75rem; }
+  .lp-bracket__label { letter-spacing: 0.03em; font-size: 0.61rem; }
+  .lp-bracket__arrow { font-size: 0.9rem; }
+  .bw-public-nav { padding-inline: 16px; }
+  .bw-admin-nav .bw-btn-row { gap: 5px; }
+  .bw-admin-nav .bw-btn { font-size: 12px; }
+  .bw-stat-val { font-size: clamp(19px, 5vw, 30px); }
+  .bw-stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
 }

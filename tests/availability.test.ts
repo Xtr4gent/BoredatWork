@@ -1,3 +1,4 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -6,7 +7,6 @@ import {
   AWAY_VOTE_MESSAGE,
   buildPublicSnapshot,
   buildSnapshot,
-  castVote,
   createBracket,
 } from "@/lib/workquiz/bracket";
 import { ensureStore, readStore, updateStore, writeStore } from "@/lib/workquiz/store";
@@ -45,8 +45,8 @@ async function bind(publicToken: string, rosterMemberId: string) {
 }
 
 async function voteAll(publicToken: string, browserToken: string) {
-  await castVote({ publicToken, browserToken, matchupSlot: 1, side: "A" });
-  return castVote({ publicToken, browserToken, matchupSlot: 2, side: "A" });
+  await castCurrentVote({ publicToken, browserToken, matchupSlot: 1, side: "A" });
+  return castCurrentVote({ publicToken, browserToken, matchupSlot: 2, side: "A" });
 }
 
 function setAway(bracketId: string, body: Record<string, unknown>) {
@@ -71,7 +71,7 @@ test("a player marked away can't vote until switched back on", async () => {
 
   assert.equal((await setAway(bracket.id, { rosterMemberId: sam, away: true })).status, 200);
   await assert.rejects(
-    castVote({ publicToken: bracket.publicToken, browserToken: browser, matchupSlot: 1, side: "A" }),
+    castCurrentVote({ publicToken: bracket.publicToken, browserToken: browser, matchupSlot: 1, side: "A" }),
     (error: Error) => error.message === AWAY_VOTE_MESSAGE,
   );
 
@@ -80,7 +80,7 @@ test("a player marked away can't vote until switched back on", async () => {
   assert.equal(publicView.rounds[0].matchups[0].voteState.canVote, false, "vote buttons are off for them");
 
   assert.equal((await setAway(bracket.id, { rosterMemberId: sam, away: false })).status, 200);
-  await castVote({ publicToken: bracket.publicToken, browserToken: browser, matchupSlot: 1, side: "A" });
+  await castCurrentVote({ publicToken: bracket.publicToken, browserToken: browser, matchupSlot: 1, side: "A" });
   assert.equal((await current(bracket.id)).rounds[0].matchups[0].votes.length, 1);
 });
 
@@ -156,7 +156,7 @@ test("players can't read a live split before voting, even in the page data", asy
   const gabe = memberId(bracket, "Gabe");
   const alex = memberId(bracket, "Alex");
   await voteAll(bracket.publicToken, await bind(bracket.publicToken, gabe));
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: await bind(bracket.publicToken, alex),
     matchupSlot: 1,

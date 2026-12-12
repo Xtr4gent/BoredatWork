@@ -64,6 +64,15 @@ type FetchLike = typeof fetch;
 
 const suggestionCache = new Map<string, { expiresAt: number; suggestion: PhotoSuggestion }>();
 
+function cacheSuggestion(key: string, value: { expiresAt: number; suggestion: PhotoSuggestion }) {
+  for (const [name, item] of suggestionCache) {
+    if (item.expiresAt <= Date.now()) suggestionCache.delete(name);
+  }
+  suggestionCache.delete(key);
+  if (suggestionCache.size >= 256) suggestionCache.delete(suggestionCache.keys().next().value!);
+  suggestionCache.set(key, value);
+}
+
 function normalizeName(value: string) {
   return value.trim().replace(/\s+/g, " ");
 }
@@ -251,6 +260,7 @@ async function fetchSuggestionForName(
   timeoutMs: number,
   fetchImpl: FetchLike,
   options?: {
+    reserveSearch?: () => Promise<boolean>;
     serperApiKey?: string | null;
     serperGl?: string;
     serperHl?: string;
@@ -266,8 +276,8 @@ async function fetchSuggestionForName(
     }
   }
 
-  const serperApiKey = options?.serperApiKey ?? process.env.SERPER_API_KEY ?? null;
-  if (serperApiKey) {
+  const serperApiKey = options?.serperApiKey === undefined ? process.env.SERPER_API_KEY : options.serperApiKey;
+  if (serperApiKey && (!options?.reserveSearch || await options.reserveSearch())) {
     const serperSuggestion = await fetchSerperSuggestionForName(
       name,
       timeoutMs,
@@ -278,7 +288,7 @@ async function fetchSuggestionForName(
       options?.searchVariant ?? "default",
     );
     if (serperSuggestion.status === "found") {
-      suggestionCache.set(cacheKey, {
+      cacheSuggestion(cacheKey, {
         suggestion: serperSuggestion,
         expiresAt: Date.now() + CACHE_TTL_MS,
       });
@@ -363,7 +373,7 @@ async function fetchSuggestionForName(
       reason: `${toConfidenceLabel(best.score)} confidence title match`,
     };
 
-    suggestionCache.set(cacheKey, {
+    cacheSuggestion(cacheKey, {
       suggestion,
       expiresAt: Date.now() + CACHE_TTL_MS,
     });
@@ -386,6 +396,7 @@ export async function suggestEntrantPhotos(
     timeoutMs?: number;
     concurrency?: number;
     fetchImpl?: FetchLike;
+    reserveSearch?: () => Promise<boolean>;
     serperApiKey?: string | null;
     serperGl?: string;
     serperHl?: string;
@@ -399,6 +410,7 @@ export async function suggestEntrantPhotos(
   const normalizedNames = names.map(normalizeName);
   const results: PhotoSuggestion[] = new Array(normalizedNames.length);
 
+  const requests = new Map<string, Promise<PhotoSuggestion>>();
   let index = 0;
   async function worker() {
     while (index < normalizedNames.length) {
@@ -414,7 +426,10 @@ export async function suggestEntrantPhotos(
         };
         continue;
       }
-      results[currentIndex] = await fetchSuggestionForName(name, timeoutMs, fetchImpl, options);
+      const key = name.toLowerCase();
+      const request = requests.get(key) ?? fetchSuggestionForName(name, timeoutMs, fetchImpl, options);
+      requests.set(key, request);
+      results[currentIndex] = { ...await request, name };
     }
   }
 

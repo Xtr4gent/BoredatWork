@@ -46,5 +46,6 @@ export const config = {
     "/api/admin/:path*",
     "/api/brackets",
     "/api/brackets/preview",
+    "/api/images/:path*",
   ],
 };

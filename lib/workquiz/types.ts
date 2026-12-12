@@ -363,6 +363,7 @@ export interface PublicBracketSnapshotVoteState {
 }
 
 export interface PublicBracketSnapshotMatchup {
+  ballot: string | null;
   slot: number;
   status: MatchupStatus;
   entrantA: PublicBracketSnapshotEntrant | null;

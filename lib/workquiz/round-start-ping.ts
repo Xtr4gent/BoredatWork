@@ -78,7 +78,7 @@ async function claimPendingRoundStartPings() {
     }
 
     return store;
-  });
+  }, "current");
 
   return events;
 }
@@ -100,7 +100,7 @@ async function recordRoundStartPingResult(event: RoundStartPingEvent, succeeded:
 
     delete round.roundStartPingClaimedAt;
     return store;
-  });
+  }, { id: event.bracketId });
 }
 
 export async function pingPendingRoundStarts() {

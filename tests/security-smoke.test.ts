@@ -1,10 +1,10 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { formatRememberedClaim } from "@/lib/workquiz/voter";
 import {
   buildPublicSnapshot,
-  castVote,
   claimVoterIdentity,
   createBracket,
 } from "@/lib/workquiz/bracket";
@@ -45,7 +45,7 @@ test("SECURITY: same user cannot vote twice in the same matchup", async () => {
   await bindBrowser(bracket.publicToken, browser, voterId);
 
   const matchup = bracket.rounds[0].matchups[0];
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: browser,
     matchupSlot: matchup.slot,
@@ -54,7 +54,7 @@ test("SECURITY: same user cannot vote twice in the same matchup", async () => {
 
   await assert.rejects(
     () =>
-      castVote({
+      castCurrentVote({
         publicToken: bracket.publicToken,
         browserToken: browser,
         matchupSlot: matchup.slot,
@@ -81,13 +81,13 @@ test("SECURITY: user can vote once per matchup in a multi-matchup round (not dup
   await bindBrowser(bracket.publicToken, browser, voterId);
 
   const [matchupA, matchupB] = bracket.rounds[0].matchups;
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: browser,
     matchupSlot: matchupA.slot,
     side: "A",
   });
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: browser,
     matchupSlot: matchupB.slot,
@@ -116,7 +116,7 @@ test("SECURITY: cannot vote without registering a name on this browser", async (
 
   await assert.rejects(
     () =>
-      castVote({
+      castCurrentVote({
         publicToken: bracket.publicToken,
         browserToken: "unbound-browser",
         matchupSlot: bracket.rounds[0].matchups[0].slot,
@@ -199,7 +199,7 @@ test("SECURITY: a browser can reclaim its own roster name after its main cookie 
   assert.equal(stored.voterBindings?.["browser-b"], bracket.rosterMembers[0].id);
   assert.equal(stored.voterBindings?.["browser-a"], undefined);
 
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: "browser-b",
     matchupSlot: bracket.rounds[0].matchups[0].slot,
@@ -226,7 +226,7 @@ test("SECURITY: incognito stacking requires a fresh browser per fake voter", asy
       browserToken: `incognito-${index}`,
       rosterMemberName: member.name,
     });
-    await castVote({
+    await castCurrentVote({
       publicToken: bracket.publicToken,
       browserToken: `incognito-${index}`,
       matchupSlot: matchup.slot,
@@ -277,7 +277,7 @@ test("SECURITY: cannot vote on a closed or invalid matchup slot", async () => {
 
   await assert.rejects(
     () =>
-      castVote({
+      castCurrentVote({
         publicToken: bracket.publicToken,
         browserToken: "browser-a",
         matchupSlot: 999,

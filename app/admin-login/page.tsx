@@ -64,8 +64,7 @@ export default async function AdminLoginPage({
           <span className="eyebrow">Admin Portal</span>
           <h1>Sign in to manage brackets.</h1>
           <p className="muted">
-            This gate protects setup, admin links, and bracket management APIs now that the portal
-            is public-facing.
+            Organisers can create tournaments and manage players. Here to play? <a href="/voting" className="live-strip__link">Go to voting</a>
           </p>
         </div>
 

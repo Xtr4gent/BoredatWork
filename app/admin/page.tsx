@@ -20,7 +20,7 @@ function TournamentRow({ tournament }: { tournament: AdminTournamentSummary }) {
   const details = [
     tournament.currentRoundLabel,
     tournament.championName ? `Champion: ${tournament.championName}` : null,
-    `${tournament.playerCount} players`,
+    `${tournament.playerCount} player${tournament.playerCount === 1 ? "" : "s"}`,
     `${tournament.entrantCount} contenders`,
     tournament.startsAt ? `Starts ${adminDateFormatter.format(new Date(tournament.startsAt))}` : null,
   ].filter(Boolean);
