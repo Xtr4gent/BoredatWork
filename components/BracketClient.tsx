@@ -2190,7 +2190,7 @@ export function BracketClient(props: BracketClientProps) {
         <p className="bw-panel-sub">
           {ADMIN_STATUS_TAG[workspaceStatus].label}
           {adminCurrentRound ? ` · ${adminCurrentRound.label}` : ""}
-          {adminSnapshot.rounds.length ? ` · ${adminSnapshot.rounds.length} rounds` : ""}
+          {adminSnapshot.rounds.length ? ` · ${adminSnapshot.rounds.length} round${adminSnapshot.rounds.length === 1 ? "" : "s"}` : ""}
         </p>
 
         {nextStep ? (

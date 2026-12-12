@@ -287,7 +287,7 @@ export default function LandingPageClient({
         </div>
       </section>
 
-      {title && <section className="lp-cta-section shell reveal">
+      {title && <section className="lp-cta-section shell">
         <div className="panel lp-cta-panel">
           <span className="eyebrow">Ready?</span>
           <h2 className="lp-cta-panel__h2">{title}</h2>

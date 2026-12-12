@@ -3212,10 +3212,15 @@ button {
   .bw-admin-main { flex-direction: column; }
   .bw-sidebar {
     display: flex; flex-direction: row; position: static; width: 100%; height: auto;
-    padding: 12px 16px; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--bw-border);
+    padding: 10px 16px; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--bw-border);
   }
-  .bw-sidebar-back, .bw-sidebar-tournament { display: none; }
-  .bw-sidebar-link { width: auto; flex: none; min-height: 44px; white-space: nowrap; }
+  .bw-sidebar-back { display: none; }
+  .bw-sidebar-tournament {
+    display: flex; align-items: center; flex-wrap: wrap; width: 100%; margin: 0; padding: 4px 0 10px;
+  }
+  .bw-sidebar-tournament-title { overflow-wrap: anywhere; }
+  .bw-sidebar-link { width: auto; flex: 1 0 auto; justify-content: center; min-height: 44px; white-space: nowrap; }
+  .bw-sidebar-live-dot { margin-left: 0; }
   .bw-admin-content { padding: 24px 16px; }
   .bw-panel-title { font-size: clamp(26px, 7vw, 38px); }
   .bw-tournament-row { grid-template-columns: minmax(0, 1fr); }
