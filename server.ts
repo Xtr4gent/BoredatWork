@@ -9,6 +9,7 @@ import { startRoundClock } from "./lib/workquiz/round-clock";
 import { assertSecretsConfigured, readSecret } from "./lib/workquiz/secrets";
 
 const port = Number(process.env.PORT ?? 3000);
+const hostname = process.env.WORKQUIZ_BIND_HOST ?? "0.0.0.0";
 const dev = process.env.NODE_ENV !== "production";
 const HEARTBEAT_INTERVAL_MS = 30000;
 
@@ -19,7 +20,7 @@ async function main() {
   assertSecretsConfigured();
 
   const server = http.createServer();
-  const app = next({ dev, hostname: "0.0.0.0", port });
+  const app = next({ dev, hostname, port });
   const handle = app.getRequestHandler();
 
   await app.prepare();
@@ -90,7 +91,7 @@ async function main() {
     });
   });
 
-  server.listen(port, "0.0.0.0", () => {
+  server.listen(port, hostname, () => {
     console.log(`WorkQuiz ready on http://localhost:${port}`);
     startRoundClock(port, readSecret("WORKQUIZ_CRON_SECRET"));
   });

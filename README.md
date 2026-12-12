@@ -48,3 +48,32 @@ Do not deploy while a tournament is live.
 4. Run `npm run migrate:postgres` against the Railway database if there is JSON data to preserve.
 5. Deploy.
 6. Verify `/api/status`, `/voting`, `/admin`, vote submission, and round advancement.
+
+## Runtime and upgrades
+
+Use one application replica. WebSocket rooms and the round clock share a process.
+Railway reads the sleep setting from railway.json. The app checks the next indexed
+deadline on startup and after schedule changes. While a public game is scheduled,
+it checks at least every two minutes and at the deadline. Between games there is
+no clock traffic. Open tabs and external status monitors may still prevent sleep.
+Keep PostgreSQL online. The compact homepage endpoint is `/api/status?live=1`.
+
+At first startup the app copies the legacy PostgreSQL row to workquiz_games and
+workquiz_meta in a transaction, then compares the reconstructed JSON with the
+original before committing. It leaves the original workquiz_store row intact
+and rejects obsolete writers. Do not run the JSON import for this upgrade.
+The migration requires schema creation and trigger privileges.
+
+For recovery, use the Admin backup download or a volume snapshot. Restore the
+version 1 backup into an empty database with the import command above. Verify
+the current tournament, votes, winners and names before switching over. After
+cutover, the legacy row is frozen. Do not run old code against the migrated
+database or assume that row contains new votes. Roll forward with the current
+storage module, or restore a snapshot to a separate database before reverting.
+
+Batch photo lookup uses Wikimedia. A single explicit retry can use Serper if a
+key exists. WORKQUIZ_DAILY_PHOTO_LIMIT limits these attempts per Toronto day
+(default 20, zero disables paid search). The counter persists across restarts.
+A missing database or exhausted budget leaves Wikimedia available.
+
+Run tests only on disposable storage. The test suite resets its store.

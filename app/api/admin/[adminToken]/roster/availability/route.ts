@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { buildAdminSnapshot, matchesAdminKey, setRosterAvailability } from "@/lib/workquiz/bracket";
+import { adminScope, buildAdminSnapshot, matchesAdminKey, setRosterAvailability } from "@/lib/workquiz/bracket";
 import { publish } from "@/lib/workquiz/realtime";
 import { schedulePendingRoundStartPings } from "@/lib/workquiz/round-start-ping";
 import { updateStore } from "@/lib/workquiz/store";
@@ -47,7 +47,7 @@ export async function POST(
       refusal = error instanceof Error ? error.message : "Could not change who can vote.";
     }
     return store;
-  });
+  }, adminScope(adminToken));
 
   if (!found) {
     return NextResponse.json({ error: "Bracket not found." }, { status: 404 });

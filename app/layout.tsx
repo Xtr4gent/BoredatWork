@@ -1,21 +1,11 @@
 import type { Metadata } from "next";
-import { DM_Sans, Syne } from "next/font/google";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/syne";
 import "./globals.css";
 
-const display = Syne({
-  variable: "--font-display",
-  weight: ["700", "800"],
-  subsets: ["latin"],
-});
-
-const body = DM_Sans({
-  variable: "--font-body",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "WorkQuiz",
-  description: "Run live workplace brackets without paying silly poll app prices.",
+  title: "Bored@Work · Office tournaments",
+  description: "Vote for your favourites and follow the office tournament from the first matchup to the final.",
 };
 
 export default function RootLayout({
@@ -24,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
+    <html lang="en-CA">
       <body>{children}</body>
     </html>
   );

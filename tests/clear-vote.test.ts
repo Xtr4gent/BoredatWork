@@ -1,7 +1,8 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { advanceBracket, castVote, clearMatchupVote, createBracket } from "@/lib/workquiz/bracket";
+import { advanceBracket, clearMatchupVote, createBracket } from "@/lib/workquiz/bracket";
 import { ensureStore, readStore, updateStore, writeStore } from "@/lib/workquiz/store";
 
 const roster = ["Gabe", "Alex", "Jordan", "Sam"];
@@ -32,7 +33,7 @@ async function liveBracketWithVotes() {
       mutable.voterBindings = { ...mutable.voterBindings, [browserToken]: mutable.rosterMembers[index].id };
       return store;
     });
-    await castVote({ publicToken: bracket.publicToken, browserToken, matchupSlot: matchup.slot, side });
+    await castCurrentVote({ publicToken: bracket.publicToken, browserToken, matchupSlot: matchup.slot, side });
   }
 
   return { bracket, adminToken, matchupId: matchup.id };

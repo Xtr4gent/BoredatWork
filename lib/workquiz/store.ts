@@ -2,17 +2,18 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { Pool, PoolClient } from "pg";
-import { StoreShape } from "@/lib/workquiz/types";
+import type { BracketRecord, StoreShape } from "@/lib/workquiz/types";
 import { upgradeLegacyReleases } from "@/lib/workquiz/voter";
 import { nanoid } from "nanoid";
 
 const dataDirectory = path.join(process.cwd(), "data");
 const dataFile = path.join(dataDirectory, "workquiz.json");
-const STORE_ROW_ID = "default";
+
 
 declare global {
+  var __workquizWakeClock: (() => void) | undefined;
   var __workquizPgPool: Pool | undefined;
-  var __workquizPgEnsured: boolean | undefined;
+  var __workquizPgEnsured: Promise<void> | undefined;
 }
 
 function initialStore(): StoreShape {
@@ -41,6 +42,8 @@ function getPool() {
 
   globalThis.__workquizPgPool ??= new Pool({
     connectionString: process.env.DATABASE_URL,
+    max: 5,
+    connectionTimeoutMillis: 10000,
   });
 
   return globalThis.__workquizPgPool;
@@ -68,33 +71,6 @@ function repairStore(store: StoreShape) {
   return { store, changed };
 }
 
-// The schema is created once per process. Re-running CREATE TABLE + INSERT
-// on every read/write tripled the Postgres round-trips for each request.
-async function ensurePostgresStore(client: Pool | PoolClient) {
-  if (globalThis.__workquizPgEnsured) {
-    return;
-  }
-
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS workquiz_store (
-      id text PRIMARY KEY,
-      data jsonb NOT NULL,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )
-  `);
-
-  await client.query(
-    `
-      INSERT INTO workquiz_store (id, data)
-      VALUES ($1, $2::jsonb)
-      ON CONFLICT (id) DO NOTHING
-    `,
-    [STORE_ROW_ID, JSON.stringify(initialStore())],
-  );
-
-  globalThis.__workquizPgEnsured = true;
-}
-
 function ensureFileStore() {
   ensureStorageConfigured();
 
@@ -107,107 +83,243 @@ function ensureFileStore() {
   }
 }
 
-export async function ensureStore() {
-  ensureStorageConfigured();
+export type Scope =
+  | { publicToken: string }
+  | { id: string }
+  | { admin: string; hash: string }
+  | { due: Date }
+  | "current" | "metadata" | "all";
 
-  if (hasPostgresStore()) {
-    await ensurePostgresStore(getPool());
-    return;
-  }
-
-  ensureFileStore();
+function selection(scope: Scope): [string, unknown[]] {
+  if (scope === "all") return ["TRUE", []];
+  if (scope === "metadata") return ["FALSE", []];
+  if (scope === "current") return ["on_voting", []];
+  if ("id" in scope) return ["id = $1", [scope.id]];
+  if ("publicToken" in scope) return ["public_token = $1", [scope.publicToken]];
+  if ("due" in scope) return ["next_at <= $1", [scope.due]];
+  return ["id = $1 OR data->>'adminTokenHash' = $2", [scope.admin, scope.hash]];
 }
 
-export async function readStore(): Promise<StoreShape> {
+export function nextTransition(game: BracketRecord) {
+  if (game.kind === "test" || game.status !== "live") return null;
+  const round = game.rounds.find((r) => r.status !== "closed");
+  if (round?.status === "upcoming") return round.startsAt;
+  if (round?.status === "live") return round.endsAt;
+  return null;
+}
+
+function summary(game: BracketRecord) {
+  const final = game.rounds.at(-1);
+  const winner = final?.status === "closed" && final.matchups[0]?.winnerEntrantId;
+  return {
+    id: game.id,
+    title: game.title,
+    live: game.rounds.some((r) => r.status === "live"),
+    winnerName: winner ? game.entrants.find((e) => e.id === winner)?.name : null,
+    tournamentDate: game.rounds[0]?.startsAt ?? game.publishedAt,
+    entrantNames: winner ? game.entrants.map((e) => e.name) : [],
+  };
+}
+
+export type PublicSummary = ReturnType<typeof summary>;
+
+async function transaction<T>(work: (client: PoolClient) => Promise<T>) {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function onVoting(game: BracketRecord) {
+  return Boolean(game.isCurrentPublic && game.kind !== "test" && game.status !== "disabled");
+}
+
+async function saveGame(client: PoolClient, game: BracketRecord, insert: boolean) {
+  const values = [game.id, game.publicToken, onVoting(game), nextTransition(game),
+    game.kind === "test" ? null : summary(game), game];
+  // An insert must fail on any collision, never overwrite another game.
+  await client.query(insert
+    ? "INSERT INTO workquiz_games(id,public_token,on_voting,next_at,summary,data) VALUES ($1,$2,$3,$4,$5,$6)"
+    : "UPDATE workquiz_games SET public_token=$2,on_voting=$3,next_at=$4,summary=$5,data=$6 WHERE id=$1", values);
+}
+
+// The original row remains a complete pre-upgrade backup. A single transaction
+// publishes the new layout only after checking every imported record.
+async function initialize() {
+  await transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(391310, 2)");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS workquiz_store (
+        id text PRIMARY KEY, data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS workquiz_meta (
+        id text PRIMARY KEY, data jsonb NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS workquiz_games (
+        id text PRIMARY KEY, position bigserial UNIQUE, public_token text UNIQUE NOT NULL,
+        on_voting boolean NOT NULL, next_at timestamptz, summary jsonb, data jsonb NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS workquiz_current ON workquiz_games(on_voting) WHERE on_voting;
+      CREATE INDEX IF NOT EXISTS workquiz_due ON workquiz_games(next_at) WHERE next_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS workquiz_admin ON workquiz_games((data->>'adminTokenHash'));
+      CREATE TABLE IF NOT EXISTS workquiz_photo_usage (day date PRIMARY KEY, used integer NOT NULL);
+    `);
+    if ((await client.query("SELECT 1 FROM workquiz_meta WHERE id='default'")).rowCount) return;
+    await client.query("INSERT INTO workquiz_store(id,data) VALUES ('default',$1) ON CONFLICT DO NOTHING", [initialStore()]);
+    const { rows } = await client.query("SELECT data FROM workquiz_store WHERE id='default' FOR UPDATE");
+    const { brackets, ...metadata } = rows[0].data as StoreShape;
+    for (const game of brackets) await saveGame(client, game, true);
+    await client.query("INSERT INTO workquiz_meta(id,data) VALUES ('default',$1)", [metadata]);
+    const check = await client.query(`
+      SELECT data = (SELECT data FROM workquiz_meta WHERE id='default') ||
+        jsonb_build_object('brackets', COALESCE((SELECT jsonb_agg(data ORDER BY position) FROM workquiz_games),'[]'::jsonb)) AS ok
+      FROM workquiz_store WHERE id='default'`);
+    if (!check.rows[0]?.ok) throw new Error("Tournament migration did not round-trip");
+    // Reject late writes from a draining legacy container instead of losing them.
+    await client.query(`
+      CREATE OR REPLACE FUNCTION workquiz_legacy_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'WorkQuiz migrated. Use the current application.'; END $$;
+      CREATE TRIGGER workquiz_readonly BEFORE UPDATE ON workquiz_store
+      FOR EACH ROW WHEN (OLD.id = 'default') EXECUTE FUNCTION workquiz_legacy_guard();
+    `);
+  });
+}
+
+export async function ensureStore() {
   ensureStorageConfigured();
+  if (!hasPostgresStore()) return ensureFileStore();
+  globalThis.__workquizPgEnsured ??= initialize().catch((error) => {
+    globalThis.__workquizPgEnsured = undefined;
+    throw error;
+  });
+  await globalThis.__workquizPgEnsured;
+}
 
-  if (hasPostgresStore()) {
-    const pool = getPool();
-    await ensurePostgresStore(pool);
-    const result = await pool.query<{ data: StoreShape }>(
-      "SELECT data FROM workquiz_store WHERE id = $1",
-      [STORE_ROW_ID],
-    );
-    const current = result.rows[0]?.data ?? initialStore();
-    const { store, changed } = repairStore(current);
+async function load(client: Pool | PoolClient, scope: Scope, lock: boolean): Promise<StoreShape> {
+  const [where, args] = selection(scope);
+  const suffix = lock ? " FOR UPDATE" : "";
+  const full = scope === "all" || scope === "metadata";
+  const meta = full ? (await client.query("SELECT data FROM workquiz_meta WHERE id='default'" + suffix)).rows[0].data : {};
+  if (scope === "metadata") return { ...meta, brackets: [] };
+  const games = await client.query(`SELECT data FROM workquiz_games WHERE ${where} ORDER BY position${suffix}`, args);
+  return { ...meta, brackets: games.rows.map((row) => row.data) };
+}
 
-    if (changed) {
-      // Persist the repair under the row lock. Writing back this unlocked
-      // copy would overwrite any vote or claim committed since the SELECT.
-      // Return the locked copy: a repair can mint ids, and callers must see
-      // the ids that were actually saved.
-      return await updateStore((locked) => locked);
-    }
-
-    return store;
-  }
-
-  ensureFileStore();
-  const parsed = JSON.parse(fs.readFileSync(dataFile, "utf8")) as StoreShape;
-  const { store, changed } = repairStore(parsed);
-
-  if (changed) {
-    await writeStore(store);
-  }
-
-  return store;
+export async function readStore(scope: Scope = "all"): Promise<StoreShape> {
+  await ensureStore();
+  const current = hasPostgresStore()
+    ? scope === "all" ? await transaction(async (client) => {
+        await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        return load(client, scope, false);
+      }) : await load(getPool(), scope, false)
+    : JSON.parse(fs.readFileSync(dataFile, "utf8")) as StoreShape;
+  if (repairStore(current).changed) return updateStore((locked) => locked, scope);
+  return current;
 }
 
 export async function writeStore(store: StoreShape) {
-  ensureStorageConfigured();
-
-  if (hasPostgresStore()) {
-    const pool = getPool();
-    await ensurePostgresStore(pool);
-    await pool.query(
-      `
-        INSERT INTO workquiz_store (id, data, updated_at)
-        VALUES ($1, $2::jsonb, now())
-        ON CONFLICT (id)
-        DO UPDATE SET data = EXCLUDED.data, updated_at = now()
-      `,
-      [STORE_ROW_ID, JSON.stringify(store)],
-    );
-    return;
-  }
-
-  ensureFileStore();
-  fs.writeFileSync(dataFile, JSON.stringify(store, null, 2), "utf8");
+  await updateStore(() => store);
 }
 
-export async function updateStore(mutator: (store: StoreShape) => StoreShape | Promise<StoreShape>) {
-  ensureStorageConfigured();
+type Mutation = (store: StoreShape) => StoreShape | Promise<StoreShape>;
+let fileQueue = Promise.resolve();
 
-  if (hasPostgresStore()) {
-    const pool = getPool();
-    await ensurePostgresStore(pool);
-    const client = await pool.connect();
-
-    try {
-      await client.query("BEGIN");
-      const result = await client.query<{ data: StoreShape }>(
-        "SELECT data FROM workquiz_store WHERE id = $1 FOR UPDATE",
-        [STORE_ROW_ID],
-      );
-      const current = repairStore(result.rows[0]?.data ?? initialStore()).store;
-      const next = await mutator(current);
-      await client.query(
-        "UPDATE workquiz_store SET data = $2::jsonb, updated_at = now() WHERE id = $1",
-        [STORE_ROW_ID, JSON.stringify(next)],
-      );
-      await client.query("COMMIT");
+export async function updateStore(mutator: Mutation, scope: Scope = "all") {
+  await ensureStore();
+  if (!hasPostgresStore()) {
+    const task = fileQueue.then(async () => {
+      const raw = fs.readFileSync(dataFile, "utf8");
+      const next = await mutator(repairStore(JSON.parse(raw)).store);
+      const output = JSON.stringify(next, null, 2);
+      if (output !== raw) {
+        fs.writeFileSync(dataFile + ".tmp", output);
+        fs.renameSync(dataFile + ".tmp", dataFile);
+        globalThis.__workquizWakeClock?.();
+      }
       return next;
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
+    fileQueue = task.then(() => {}, () => {});
+    return task;
   }
 
-  const current = await readStore();
-  const next = mutator(current);
-  const resolvedNext = await next;
-  await writeStore(resolvedNext);
-  return resolvedNext;
+  let scheduleChanged = false;
+  const result = await transaction(async (client) => {
+    const store = await load(client, scope, true);
+    const before = new Map(store.brackets.map((game) => [game.id, {
+      data: JSON.stringify(game), due: nextTransition(game),
+    }]));
+    const metadata = JSON.stringify({ ...store, brackets: undefined });
+    const next = await mutator(repairStore(store).store);
+    const { brackets, ...meta } = next;
+    if (scope === "all" || scope === "metadata") {
+      if (JSON.stringify(meta) !== metadata) await client.query("UPDATE workquiz_meta SET data=$1 WHERE id='default'", [meta]);
+      if (scope === "all") {
+        const ids = new Set(brackets.map((game) => game.id));
+        if (ids.size !== brackets.length) throw new Error("Duplicate game id");
+        const removed = [...before.keys()].filter((id) => !ids.has(id));
+        if (removed.length) {
+          await client.query("DELETE FROM workquiz_games WHERE id = ANY($1::text[])", [removed]);
+          scheduleChanged = true;
+        }
+      }
+    }
+    // Release the old current flag before assigning the new one.
+    for (const game of [...brackets].sort((a,b) => Number(onVoting(a)) - Number(onVoting(b)))) {
+      const previous = before.get(game.id);
+      if (previous?.data === JSON.stringify(game)) continue;
+      if (!previous && scope !== "all") throw new Error("Cannot insert in a scoped update");
+      await saveGame(client, game, !previous);
+      if (previous?.due !== nextTransition(game)) scheduleChanged = true;
+    }
+    return next;
+  });
+  if (scheduleChanged) globalThis.__workquizWakeClock?.();
+  return result;
+}
+
+export async function nextClockTime() {
+  await ensureStore();
+  if (!hasPostgresStore()) {
+    const times = (await readStore()).brackets.map(nextTransition).filter((t) => t !== null).map(Date.parse);
+    return times.length ? Math.min(...times) : null;
+  }
+  const row = (await getPool().query("SELECT min(next_at) AS due FROM workquiz_games")).rows[0];
+  return row.due?.getTime() ?? null;
+}
+
+export async function publicOverview(includeHistory = true) {
+  await ensureStore();
+  if (!hasPostgresStore()) {
+    const games = (await readStore()).brackets.filter((g) => g.kind !== "test");
+    const current = games.find(onVoting);
+    return {
+      current: current ? summary(current) : null,
+      history: includeHistory ? games.map(summary).filter((g) => g.winnerName)
+        .sort((a,b) => Date.parse(b.tournamentDate) - Date.parse(a.tournamentDate)).slice(0,6) : [],
+    };
+  }
+  const { rows } = await getPool().query(`
+    SELECT (SELECT summary FROM workquiz_games WHERE on_voting) AS current,
+    CASE WHEN $1 THEN (SELECT jsonb_agg(h.summary) FROM (
+      SELECT summary FROM workquiz_games WHERE summary->>'winnerName' IS NOT NULL
+      ORDER BY summary->>'tournamentDate' DESC, position LIMIT 6
+    ) h) END AS history`, [includeHistory]);
+  return { current: rows[0].current as PublicSummary | null, history: (rows[0].history ?? []) as PublicSummary[] };
+}
+
+export async function reservePhotoSearch(limit: number) {
+  if (!hasPostgresStore() || !Number.isSafeInteger(limit) || limit < 1) return false;
+  await ensureStore();
+  const result = await getPool().query(`
+    INSERT INTO workquiz_photo_usage AS usage(day,used) VALUES ((now() AT TIME ZONE 'America/Toronto')::date,1)
+    ON CONFLICT(day) DO UPDATE SET used=usage.used+1 WHERE usage.used < $1 RETURNING used`, [limit]);
+  return result.rowCount === 1;
 }

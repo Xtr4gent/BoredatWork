@@ -1,3 +1,4 @@
+import { reservePhotoSearch } from "@/lib/workquiz/store";
 import { NextResponse } from "next/server";
 
 import { suggestEntrantPhotos } from "@/lib/workquiz/photo-scraper";
@@ -21,8 +22,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many names in one request." }, { status: 400 });
   }
 
+  // Batch search is free. Only a deliberate single-photo retry may spend a credit.
+  const retry = body.searchVariant === "alt" && names.length === 1;
+  const limit = Number(process.env.WORKQUIZ_DAILY_PHOTO_LIMIT ?? 20);
   const suggestions = await suggestEntrantPhotos(names, {
-    skipCache: Boolean(body.skipCache),
+    serperApiKey: retry ? process.env.SERPER_API_KEY : null,
+    reserveSearch: async () => Number.isSafeInteger(limit) && limit > 0 && await reservePhotoSearch(limit).catch(() => false),
+    skipCache: retry,
     searchVariant: body.searchVariant === "alt" ? "alt" : "default",
   });
   return NextResponse.json({ suggestions });

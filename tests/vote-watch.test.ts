@@ -1,10 +1,10 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
   buildAdminSnapshot,
   buildPublicSnapshot,
-  castVote,
   claimVoterIdentity,
   clearVoterBindings,
   createBracket,
@@ -163,7 +163,7 @@ test("one browser voting as two people is a high flag", async () => {
     rosterMemberName: "Jordan",
     client: shared,
   });
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: "shared-browser",
     matchupSlot: bracket.rounds[0].matchups[0].slot,
@@ -274,7 +274,7 @@ test("votes keep their client info and the public snapshot never exposes Vote Wa
     browserToken: "browser-a",
     rosterMemberName: "Gabe",
   });
-  await castVote({
+  await castCurrentVote({
     publicToken: bracket.publicToken,
     browserToken: "browser-a",
     matchupSlot: bracket.rounds[0].matchups[0].slot,

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { buildAdminSnapshot, matchesAdminKey, releaseVoterBinding } from "@/lib/workquiz/bracket";
+import { adminScope, buildAdminSnapshot, matchesAdminKey, releaseVoterBinding } from "@/lib/workquiz/bracket";
 import { publish } from "@/lib/workquiz/realtime";
 import { updateStore } from "@/lib/workquiz/store";
 
@@ -29,7 +29,7 @@ export async function POST(
       releaseVoterBinding(mutable, rosterMemberId);
       updatedBracketPublicToken = mutable.publicToken;
       return store;
-    });
+    }, adminScope(adminToken));
 
     const updatedBracket = updatedStore.brackets.find(
       (entry) => entry.publicToken === updatedBracketPublicToken,

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { advanceBracket, buildAdminSnapshot, matchesAdminKey } from "@/lib/workquiz/bracket";
+import { adminScope, advanceBracket, buildAdminSnapshot, matchesAdminKey } from "@/lib/workquiz/bracket";
 import { publish } from "@/lib/workquiz/realtime";
 import { schedulePendingRoundStartPings } from "@/lib/workquiz/round-start-ping";
 import { updateStore } from "@/lib/workquiz/store";
@@ -23,7 +23,7 @@ export async function POST(
     advanceBracket(mutable, nextMoment);
     updatedBracketPublicToken = mutable.publicToken;
     return store;
-  }).catch((error) => {
+  }, adminScope(adminToken)).catch((error) => {
     if (error instanceof Error && error.message === "Bracket not found.") {
       return null;
     }

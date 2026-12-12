@@ -6,7 +6,7 @@ import {
 } from "@/lib/workquiz/constants";
 import { publish } from "@/lib/workquiz/realtime";
 import { schedulePendingRoundStartPings } from "@/lib/workquiz/round-start-ping";
-import { readStore, updateStore } from "@/lib/workquiz/store";
+import { readStore, updateStore, publicOverview, nextTransition, type Scope } from "@/lib/workquiz/store";
 import {
   AdminVoteEntry,
   AdminHistoryItem,
@@ -101,7 +101,7 @@ function winnerNameForBracket(bracket: BracketRecord) {
   const lastRound = bracket.rounds.at(-1);
   const finalMatchup = lastRound?.matchups.at(0);
   const winnerEntrantId = finalMatchup?.winnerEntrantId;
-  if (!winnerEntrantId) {
+  if (lastRound?.status !== "closed" || !winnerEntrantId) {
     return null;
   }
 
@@ -449,22 +449,17 @@ function setNextRoundParticipant(bracket: BracketRecord, roundIndex: number, mat
   }
 }
 
+// A missing opponent is a bye only once both feeder slots are settled.
+// Empty leaf slots are closed without a winner and cannot block the next round.
 export function resolveAutomaticWinners(bracket: BracketRecord) {
-  for (let roundIndex = 0; roundIndex < bracket.rounds.length; roundIndex += 1) {
-    for (const matchup of bracket.rounds[roundIndex].matchups) {
-      if (matchup.winnerEntrantId) {
-        continue;
-      }
-
-      if (matchup.entrantAId && !matchup.entrantBId) {
-        matchup.winnerEntrantId = matchup.entrantAId;
-        matchup.status = "closed";
-        setNextRoundParticipant(bracket, roundIndex, matchup.slot, matchup.entrantAId);
-      } else if (matchup.entrantBId && !matchup.entrantAId) {
-        matchup.winnerEntrantId = matchup.entrantBId;
-        matchup.status = "closed";
-        setNextRoundParticipant(bracket, roundIndex, matchup.slot, matchup.entrantBId);
-      }
+  for (const [index, round] of bracket.rounds.entries()) {
+    if (index > 0 && !roundIsResolved(bracket.rounds[index - 1])) break;
+    for (const matchup of round.matchups) {
+      if (matchup.entrantAId && matchup.entrantBId) continue;
+      const winner = matchup.entrantAId ?? matchup.entrantBId;
+      matchup.winnerEntrantId = winner;
+      matchup.status = "closed";
+      if (winner) setNextRoundParticipant(bracket, index, matchup.slot, winner);
     }
   }
 }
@@ -574,7 +569,9 @@ function matchupNeedsTieBreaker(matchup: MatchupRecord) {
 }
 
 function roundIsResolved(round: RoundRecord) {
-  return round.matchups.every((matchup) => matchup.status === "closed" && matchup.winnerEntrantId);
+  return round.matchups.every((matchup) =>
+    matchup.status === "closed" && (matchup.winnerEntrantId || (!matchup.entrantAId && !matchup.entrantBId)),
+  );
 }
 
 function settleRoundAfterTieResolution(bracket: BracketRecord, roundIndex: number, nowIso: string) {
@@ -697,6 +694,7 @@ export function advanceBracket(bracket: BracketRecord, now = new Date()) {
   }
 
   const nowIso = now.toISOString();
+  resolveAutomaticWinners(bracket);
   repairUnresolvedTieStates(bracket, now, nowIso);
   for (let roundIndex = 0; roundIndex < bracket.rounds.length; roundIndex += 1) {
     const round = bracket.rounds[roundIndex];
@@ -708,6 +706,7 @@ export function advanceBracket(bracket: BracketRecord, now = new Date()) {
       round.status = "closed";
     }
   }
+  resolveAutomaticWinners(bracket);
   for (let roundIndex = 1; roundIndex < bracket.rounds.length; roundIndex += 1) {
     const round = bracket.rounds[roundIndex];
     if (!roundCanStart(bracket, roundIndex)) {
@@ -730,8 +729,9 @@ export function advanceBracket(bracket: BracketRecord, now = new Date()) {
             matchup.status = "live";
           }
         }
+      } else {
+        continue;
       }
-      continue;
     }
 
     for (const matchup of round.matchups) {
@@ -809,9 +809,8 @@ function advanceEligibleBrackets(store: StoreShape, now: Date) {
   const changedTokens: string[] = [];
 
   for (const bracket of store.brackets) {
-    if (bracket.status === "disabled" || bracketKind(bracket) === "test") {
-      continue;
-    }
+    const due = nextTransition(bracket);
+    if (!due || Date.parse(due) > now.getTime()) continue;
 
     const before = JSON.stringify(bracket);
     advanceBracket(bracket, now);
@@ -823,46 +822,42 @@ function advanceEligibleBrackets(store: StoreShape, now: Date) {
   return changedTokens;
 }
 
-/**
- * Moves rounds forward when their time comes. Runs on every /api/status hit
- * and every scheduler tick, so the common case (nothing due) must stay a
- * single read: the check runs on a throwaway copy. When something is due, the
- * advance is redone inside updateStore on a fresh, row-locked copy. Writing
- * back the copy read before the lock would silently drop any vote or name
- * pick committed in between.
- *
- * `options.beforeLockedWrite` exists only so tests can commit a write in that
- * gap and prove it survives.
- */
+/** Only consider due games. Re-select under the row lock so a concurrent
+ * claim or vote cannot be overwritten by the earlier read. */
 export async function advanceReadyBrackets(
   now = new Date(),
   options?: { beforeLockedWrite?: () => Promise<void> },
 ) {
-  const current = await readStore();
-  if (advanceEligibleBrackets(structuredClone(current), now).length === 0) {
-    return current.brackets;
-  }
+  const scope = { due: now };
+  const games = (await readStore(scope)).brackets;
+  if (!games.some((game) => {
+    const due = nextTransition(game);
+    return due && Date.parse(due) <= now.getTime();
+  })) return games;
 
   await options?.beforeLockedWrite?.();
-
   let changedTokens: string[] = [];
   const saved = await updateStore((store) => {
     changedTokens = advanceEligibleBrackets(store, now);
     return store;
-  });
+  }, scope);
 
-  for (const publicToken of changedTokens) {
-    publish(publicToken, { type: "advanced" });
-  }
-  if (changedTokens.length > 0) {
-    schedulePendingRoundStartPings();
-  }
-
+  for (const publicToken of changedTokens) publish(publicToken, { type: "advanced" });
+  if (changedTokens.length) schedulePendingRoundStartPings();
   return saved.brackets;
 }
 
+export async function getOverview(includeHistory = true) {
+  await advanceReadyBrackets();
+  return publicOverview(includeHistory);
+}
+
+export function adminScope(admin: string): Scope {
+  return { admin, hash: hashValue(admin) };
+}
+
 export async function findBracketByPublicToken(publicToken: string) {
-  return (await readStore()).brackets.find((bracket) => bracket.publicToken === publicToken) ?? null;
+  return (await readStore({ publicToken })).brackets.find((bracket) => bracket.publicToken === publicToken) ?? null;
 }
 
 export function selectCurrentPublicBracket(brackets: BracketRecord[]) {
@@ -877,11 +872,11 @@ export function selectCurrentPublicBracket(brackets: BracketRecord[]) {
 }
 
 export async function findCurrentPublicBracket() {
-  return selectCurrentPublicBracket((await readStore()).brackets);
+  return selectCurrentPublicBracket((await readStore("current")).brackets);
 }
 
 export async function findBracketByAdminToken(adminToken: string) {
-  return (await readStore()).brackets.find((bracket) => matchesAdminKey(bracket, adminToken)) ?? null;
+  return (await readStore(adminScope(adminToken))).brackets.find((bracket) => matchesAdminKey(bracket, adminToken)) ?? null;
 }
 
 /**
@@ -937,7 +932,7 @@ export async function ensureVoterBinding(params: {
       params.client ?? null,
     );
     return store;
-  });
+  }, { publicToken: params.publicToken });
 
   return resolvedRosterMemberId;
 }
@@ -961,7 +956,7 @@ export async function ensureClaimForBoundBrowser(params: { publicToken: string; 
     const claimId = existing && !isReleasedClaim(existing) ? existing : mintMemberClaim(bracket, bound);
     result = { rosterMemberId: bound, claimId };
     return store;
-  });
+  }, { publicToken: params.publicToken });
 
   return result as { rosterMemberId: string; claimId: string } | null;
 }
@@ -1069,7 +1064,7 @@ export async function claimVoterIdentity(params: {
     resolvedClaimId = mintMemberClaim(bracket, member.id);
     resolvedRosterMemberId = member.id;
     return store;
-  });
+  }, { publicToken: params.publicToken });
 
   if (claimError) {
     throw new Error(claimError);
@@ -1088,7 +1083,19 @@ export async function claimVoterIdentity(params: {
   };
 }
 
+// Opaque to clients. Restarting, advancing or changing either choice invalidates the ballot.
+export function ballotKey(round: RoundRecord, matchup: MatchupRecord) {
+  return hashValue(JSON.stringify([round.id, matchup.id, matchup.entrantAId, matchup.entrantBId])).slice(0, 32);
+}
+
+export class StaleBallotError extends Error {
+  constructor() {
+    super("This matchup has changed. Refresh the page and choose again.");
+  }
+}
+
 export async function castVote(params: {
+  ballot: string;
   publicToken: string;
   browserToken: string;
   matchupSlot: number;
@@ -1135,6 +1142,8 @@ export async function castVote(params: {
       throw new Error("This matchup is not open for voting.");
     }
 
+    if (params.ballot !== ballotKey(liveRound, matchup)) throw new StaleBallotError();
+
     const entrantId = params.side === "A" ? matchup.entrantAId : matchup.entrantBId;
     if (!entrantId) {
       throw new Error("Invalid entrant.");
@@ -1158,7 +1167,7 @@ export async function castVote(params: {
     updatedBracketId = bracket.id;
 
     return store;
-  });
+  }, { publicToken: params.publicToken });
 
   const updated = updatedStore.brackets.find((bracket) => bracket.id === updatedBracketId) ?? null;
   if (!updated) {
@@ -1467,7 +1476,7 @@ export async function addRosterMembers(params: { adminToken: string; names: stri
     bracket.totalPlayers = bracket.rosterMembers.length;
     updatedBracketId = bracket.id;
     return store;
-  });
+  }, adminScope(params.adminToken));
 
   const updated = updatedStore.brackets.find((bracket) => bracket.id === updatedBracketId) ?? null;
   if (!updated) {
@@ -1574,7 +1583,7 @@ export async function clearMatchupVote(params: {
     updatedBracketId = bracket.id;
 
     return store;
-  });
+  }, adminScope(params.adminToken));
 
   const updated = updatedStore.brackets.find((bracket) => bracket.id === updatedBracketId) ?? null;
   if (!updated) {
@@ -1657,7 +1666,7 @@ export async function resolveTieBreaker(params: {
 
     updatedBracketId = bracket.id;
     return store;
-  });
+  }, adminScope(params.adminToken));
 
   const updated = updatedStore.brackets.find((bracket) => bracket.id === updatedBracketId) ?? null;
   if (!updated) {
@@ -1675,7 +1684,7 @@ export function buildSnapshot(
     rosterMemberId?: string;
     includeAdminUrl?: boolean;
     adminToken?: string;
-    adminHistory?: AdminHistoryItem[];
+
   },
 ): BracketSnapshot {
   if (bracket.status !== "disabled") {
@@ -1786,7 +1795,7 @@ export function buildSnapshot(
     totalVotes,
     selectedRosterMemberId: options?.rosterMemberId ?? null,
     currentRoundRosterStatuses,
-    adminHistory: options?.includeAdminUrl ? options.adminHistory ?? [] : undefined,
+
     voteWatch: options?.includeAdminUrl ? buildVoteWatch(bracket) : undefined,
     missedVotes: options?.includeAdminUrl ? buildMissedVotes(bracket, rosterAliases) : undefined,
   };
@@ -1875,6 +1884,7 @@ export function buildPublicSnapshot(
 
       return {
         slot: matchup.slot,
+        ballot: matchup.status === "live" ? ballotKey(round, matchup) : null,
         status: matchup.status,
         entrantA: entrantA
           ? { name: entrantA.name, seed: entrantA.seed, imageUrl: entrantA.imageUrl }
@@ -1940,7 +1950,7 @@ export async function buildAdminSnapshot(bracket: BracketRecord, adminToken: str
   const snapshot = buildSnapshot(bracket, {
     includeAdminUrl: true,
     adminToken,
-    adminHistory: await buildAdminHistory(),
+
   });
   const undoBlocked = bracket.status === "completed" && bracketKind(bracket) === "public";
   snapshot.undo =
@@ -2011,5 +2021,5 @@ export function buildPreviewSnapshot(input: CreateBracketInput): BracketSnapshot
 }
 
 export async function findBracketById(bracketId: string) {
-  return (await readStore()).brackets.find((bracket) => bracket.id === bracketId) ?? null;
+  return (await readStore({ id: bracketId })).brackets.find((bracket) => bracket.id === bracketId) ?? null;
 }

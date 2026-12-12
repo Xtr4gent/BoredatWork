@@ -1,3 +1,4 @@
+import { castCurrentVote } from "./ballot";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -6,7 +7,7 @@ import { NextRequest } from "next/server";
 import { GET as backupRoute } from "@/app/api/admin/backup/route";
 import { ADMIN_AUTH, buildAdminSessionValue } from "@/lib/workquiz/admin-auth";
 import { clearAdminSessionsCache, revokeAdminSessions } from "@/lib/workquiz/admin-sessions";
-import { castVote, createBracket } from "@/lib/workquiz/bracket";
+import { createBracket } from "@/lib/workquiz/bracket";
 import { namesForClipboard } from "@/lib/workquiz/copy-names";
 import { ensureStore, readStore, updateStore, writeStore } from "@/lib/workquiz/store";
 import { config as proxyConfig } from "@/proxy";
@@ -53,7 +54,7 @@ async function seededStore() {
     store.brackets[0].voterBindings = { "browser-gabe": store.brackets[0].rosterMembers[0].id };
     return store;
   });
-  await castVote({ publicToken: bracket.publicToken, browserToken: "browser-gabe", matchupSlot: 1, side: "A" });
+  await castCurrentVote({ publicToken: bracket.publicToken, browserToken: "browser-gabe", matchupSlot: 1, side: "A" });
 }
 
 test("the backup is refused without an admin session", async () => {

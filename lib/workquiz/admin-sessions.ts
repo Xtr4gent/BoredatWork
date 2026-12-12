@@ -27,7 +27,7 @@ export async function getAdminSessionsValidAfter() {
   }
 
   try {
-    const value = parseTime((await readStore()).adminSessionsValidAfter);
+    const value = parseTime((await readStore("metadata")).adminSessionsValidAfter);
     globalThis.__workquizAdminSessionsValidAfter = { value, fetchedAt: Date.now() };
     return value;
   } catch (error) {
@@ -43,7 +43,7 @@ export async function revokeAdminSessions(now = new Date()) {
   await updateStore((store) => {
     store.adminSessionsValidAfter = now.toISOString();
     return store;
-  });
+  }, "metadata");
   globalThis.__workquizAdminSessionsValidAfter = { value: now.getTime(), fetchedAt: Date.now() };
 }
 

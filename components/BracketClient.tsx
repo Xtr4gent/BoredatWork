@@ -205,12 +205,31 @@ function formatCountdown(targetIso: string, nowTick: number) {
   return `${minutes}m ${seconds}s`;
 }
 
+function Countdown({ target }: { target: string }) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+  return <time dateTime={target}>{now === null ? "…" : formatCountdown(target, now)}</time>;
+}
+
 function useHydrated() {
   return useSyncExternalStore(
     () => () => undefined,
     () => true,
     () => false,
   );
+}
+
+function voteLabel(count: number, total = false) {
+  return `${count}${total ? " total" : ""} ${count === 1 ? "vote" : "votes"}`;
 }
 
 function percent(part: number, total: number) {
@@ -334,7 +353,7 @@ type BracketClientProps =
   | {
       mode: "history";
       token: string;
-      initialSnapshot: BracketSnapshot;
+      initialSnapshot: PublicBracketSnapshot;
     };
 
 export function BracketClient(props: BracketClientProps) {
@@ -343,7 +362,6 @@ export function BracketClient(props: BracketClientProps) {
   const [snapshot, setSnapshot] = useState<BracketSnapshot | PublicBracketSnapshot>(initialSnapshot);
   const [error, setError] = useState<string | null>(null);
   const [adminActionPending, setAdminActionPending] = useState(false);
-  const [nowTick, setNowTick] = useState(() => Date.now());
   const [selectedRosterMemberName, setSelectedRosterMemberName] = useState<string | null>(
     mode === "public" ? initialSnapshot.selectedRosterMemberName ?? null : null,
   );
@@ -353,7 +371,7 @@ export function BracketClient(props: BracketClientProps) {
       : null,
   );
   const [identityPickerOpen, setIdentityPickerOpen] = useState(
-    mode === "public" && !initialSnapshot.selectedRosterMemberName,
+    mode === "public" && initialSnapshot.status === "live" && !initialSnapshot.selectedRosterMemberName,
   );
   const [identityReady, setIdentityReady] = useState(
     () =>
@@ -411,20 +429,54 @@ export function BracketClient(props: BracketClientProps) {
   const refreshRetryRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
 
+  const busy = useRef(false);
+  const queued = useRef(false);
+  const generation = useRef(0);
+  const failures = useRef(0);
+  const terminal = useRef(false);
   const refresh = useEffectEvent(async () => {
+    if (unmountedRef.current || terminal.current || document.hidden) return;
+    if (busy.current) {
+      queued.current = true;
+      return;
+    }
+    busy.current = true;
+    const version = generation.current;
+    try {
+      await fetchLatest(version);
+    } finally {
+      busy.current = false;
+      if (queued.current) {
+        queued.current = false;
+        void refresh();
+      }
+    }
+  });
+
+  const fetchLatest = useEffectEvent(async (version: number) => {
     if (mode === "history") {
       return;
     }
 
-    const query = "";
-    const url = mode === "admin" ? `/api/admin/${adminToken}` : `/api/brackets/${token}${query}`;
+    const url = mode === "admin" ? `/api/admin/${adminToken}` : `/api/brackets/${token}`;
     const headers: Record<string, string> = {};
     if (lastEtagRef.current?.url === url) {
       headers["If-None-Match"] = lastEtagRef.current.etag;
     }
 
-    const outcome = await fetchJson<BracketSnapshot | PublicBracketSnapshot>(url, { cache: "no-store", headers });
+    const outcome = await fetchJson<BracketSnapshot | PublicBracketSnapshot>(url, { cache: "no-store", headers, signal: AbortSignal.timeout(15000) });
+    if (unmountedRef.current || version !== generation.current) return;
     if (!outcome.ok) {
+      const status = outcome.response?.status;
+      if (status === 401 || status === 403 || status === 404 || status === 410) {
+        terminal.current = true;
+        setError(status === 401 || status === 403
+          ? "Sign in again to continue."
+          : "This tournament is no longer available. Reload to see the latest tournament.");
+        setIdentityPickerOpen(false);
+        setIdentityReady(false);
+        return;
+      }
       const message =
         outcome.response === null ? "Connection lost. Retrying..." : `Could not refresh the bracket. ${outcome.error}`;
       refreshErrorRef.current = message;
@@ -435,7 +487,7 @@ export function BracketClient(props: BracketClientProps) {
         refreshRetryRef.current = window.setTimeout(() => {
           refreshRetryRef.current = null;
           void refresh();
-        }, REFRESH_RETRY_MS);
+        }, Math.min(60000, REFRESH_RETRY_MS * 2 ** Math.min(failures.current++, 4)));
       }
       return;
     }
@@ -445,6 +497,7 @@ export function BracketClient(props: BracketClientProps) {
       refreshRetryRef.current = null;
     }
 
+    failures.current = 0;
     if (refreshErrorRef.current) {
       const stale = refreshErrorRef.current;
       refreshErrorRef.current = null;
@@ -493,6 +546,10 @@ export function BracketClient(props: BracketClientProps) {
     let reconnectTimer: number | undefined;
     let pollTimer: number | undefined;
     let refreshTimer: number | undefined;
+    let initialTimer: number | undefined;
+    terminal.current = false;
+    const invalidate = () => { generation.current++; };
+    let hiddenTimer: number | undefined;
 
     // Coalesces bursts of realtime events into one fetch. Hidden tabs skip
     // refreshes entirely; the visibilitychange handler catches them up.
@@ -532,11 +589,8 @@ export function BracketClient(props: BracketClientProps) {
     };
 
     const connect = () => {
-      if (disposed) {
-        return;
-      }
-
       reconnectTimer = undefined;
+      if (disposed || document.hidden || terminal.current || ws) return;
       const scheme = window.location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${scheme}://${window.location.host}/ws?token=${token}`);
 
@@ -545,7 +599,16 @@ export function BracketClient(props: BracketClientProps) {
         stopFallbackPolling();
       });
 
-      ws.addEventListener("message", scheduleRefresh);
+      ws.addEventListener("message", (event) => {
+        if (disposed) return;
+        // Subscribe before fetching so there is no missed-event window.
+        if (event.data === '{"type":"connected"}') {
+          window.clearTimeout(initialTimer);
+          void refresh();
+          return;
+        }
+        scheduleRefresh();
+      });
 
       ws.addEventListener("close", () => {
         ws = null;
@@ -553,6 +616,7 @@ export function BracketClient(props: BracketClientProps) {
           return;
         }
 
+        if (document.hidden || terminal.current) return;
         startFallbackPolling();
         const delayMs =
           Math.min(30000, 1000 * 2 ** Math.min(reconnectAttempts, 5)) + Math.random() * 1000;
@@ -562,24 +626,32 @@ export function BracketClient(props: BracketClientProps) {
     };
 
     const onVisible = () => {
-      if (document.visibilityState !== "visible") {
+      window.clearTimeout(hiddenTimer);
+      if (document.hidden) {
+        // Long-idle background tabs should not hold the service awake.
+        hiddenTimer = window.setTimeout(() => ws?.close(), 60000);
         return;
       }
-
-      void refresh();
-
-      if (!ws && reconnectTimer !== undefined) {
+      if (ws) void refresh();
+      else {
         window.clearTimeout(reconnectTimer);
-        reconnectTimer = undefined;
         connect();
+        startFallbackPolling();
       }
     };
 
+    // A blocked socket must not prevent first-time cookie setup.
+    if (mode === "public") initialTimer = window.setTimeout(() => void refresh(), 1200);
     connect();
+    window.addEventListener("bracket-refresh", scheduleRefresh);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       disposed = true;
+      invalidate();
+      window.clearTimeout(initialTimer);
+      window.clearTimeout(hiddenTimer);
+      window.removeEventListener("bracket-refresh", scheduleRefresh);
       stopFallbackPolling();
       if (reconnectTimer !== undefined) {
         window.clearTimeout(reconnectTimer);
@@ -592,12 +664,6 @@ export function BracketClient(props: BracketClientProps) {
     };
   }, [mode, token]);
 
-  useEffect(() => {
-    if (mode === "public") {
-      void refresh();
-    }
-  }, [mode, selectedRosterMemberName]);
-
   const currentRound = useMemo(() => {
     if (isPublicSnapshot(snapshot)) {
       return snapshot.rounds.find((round) => round.number === snapshot.currentRoundNumber) ?? null;
@@ -606,62 +672,26 @@ export function BracketClient(props: BracketClientProps) {
     return snapshot.rounds.find((round) => round.id === snapshot.currentRoundId) ?? null;
   }, [snapshot]);
 
+  const deadline = currentRound?.status === "live" ? currentRound.endsAt
+    : currentRound?.status === "upcoming" ? currentRound.startsAt : null;
   useEffect(() => {
-    if (mode === "history") {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setNowTick(Date.now());
-    }, 1000);
-
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [mode]);
-
-  const handledDeadlineRef = useRef<{ key: string; firstAt: number; lastAt: number } | null>(null);
-
-  useEffect(() => {
-    if (!currentRound) {
-      return;
-    }
-
-    const deadlineIso =
-      currentRound.status === "live" ? currentRound.endsAt : currentRound.startsAt;
-
-    if (new Date(deadlineIso).getTime() > nowTick) {
-      return;
-    }
-
-    // Refresh when a deadline passes. If the round still hasn't moved on (this
-    // device's clock runs ahead of the server's, or the push update was
-    // missed), try again every 15 s for up to 3 minutes rather than sitting on
-    // "less than a minute" with cards that no longer accept votes. A
-    // tie-breaker waits on the admin, so it gets the single refresh only.
-    // Without some limit the 1 s countdown tick would refetch every second.
-    const roundKey = isPublicSnapshot(snapshot)
-      ? currentRound.number
-      : (currentRound as BracketSnapshotRound).id;
-    const deadlineKey = `${roundKey}:${currentRound.status}:${deadlineIso}`;
-    const handled = handledDeadlineRef.current;
-    if (handled?.key === deadlineKey) {
-      const canRetry =
-        currentRound.status !== "tiebreaker" &&
-        nowTick - handled.lastAt >= DEADLINE_RETRY_MS &&
-        nowTick - handled.firstAt <= DEADLINE_RETRY_WINDOW_MS;
-      if (!canRetry) {
+    if (!deadline || mode === "history") return;
+    const end = Date.parse(deadline);
+    let timer: number;
+    let first = 0;
+    function check() {
+      const now = Date.now();
+      if (now < end) {
+        timer = window.setTimeout(check, Math.min(end - now + 100, 2147483647));
         return;
       }
-
-      handled.lastAt = nowTick;
+      first ||= now;
       void refresh();
-      return;
+      if (now - first < DEADLINE_RETRY_WINDOW_MS) timer = window.setTimeout(check, DEADLINE_RETRY_MS);
     }
-
-    handledDeadlineRef.current = { key: deadlineKey, firstAt: nowTick, lastAt: nowTick };
-    void refresh();
-  }, [currentRound, nowTick]);
+    check();
+    return () => window.clearTimeout(timer);
+  }, [deadline, mode]);
 
   const displayAdminUrl = useMemo(() => {
     if (isPublicSnapshot(snapshot) || !snapshot.adminUrl) {
@@ -709,7 +739,7 @@ export function BracketClient(props: BracketClientProps) {
     if (currentRound.status === "live") {
       return {
         title: `${currentRound.label} is live`,
-        body: `Voting closes in ${formatCountdown(currentRound.endsAt, nowTick)}.`,
+        body: <>Voting closes in <Countdown target={currentRound.endsAt} />.</>,
       };
     }
 
@@ -723,9 +753,7 @@ export function BracketClient(props: BracketClientProps) {
     if (currentRound.status === "upcoming") {
       return {
         title: `${currentRound.label} has not opened yet`,
-        body: hydrated
-          ? `Voting opens in ${formatCountdown(currentRound.startsAt, nowTick)}.`
-          : "Voting opens soon.",
+        body: <>Voting opens in <Countdown target={currentRound.startsAt} />.</>,
       };
     }
 
@@ -733,7 +761,7 @@ export function BracketClient(props: BracketClientProps) {
       title: `${currentRound.label} is closed`,
       body: "Results are locked in while the bracket syncs the next stage.",
     };
-  }, [currentRound, hydrated, nowTick, snapshot.status]);
+  }, [currentRound, snapshot.status]);
 
   const selectedRosterMemberDisplayName = useMemo(() => {
     if (mode === "public") {
@@ -797,10 +825,11 @@ export function BracketClient(props: BracketClientProps) {
     setError(null);
 
     if (mode === "public") {
+      generation.current++;
       const previousName = selectedRosterMemberName;
       setSelectedRosterMemberName(nextRosterMemberName);
       setIdentityPickerOpen(false);
-      setIdentityReady(true);
+      setIdentityReady(false);
 
       const outcome = await fetchJson<PublicBracketSnapshot>(`/api/brackets/${token}/identity`, {
         method: "POST",
@@ -811,7 +840,7 @@ export function BracketClient(props: BracketClientProps) {
         setSelectedRosterMemberName(previousName);
         setError(outcome.ok ? "Could not register your name." : outcome.error);
         setIdentityPickerOpen(true);
-        setIdentityReady(Boolean(previousName));
+        setIdentityReady(true);
         // The name was probably just taken elsewhere: reload the roster so it
         // drops out of the picker. Leaves the picker open and the error shown.
         const latestUrl = `/api/brackets/${token}`;
@@ -825,6 +854,8 @@ export function BracketClient(props: BracketClientProps) {
       }
 
       const result = outcome.data;
+      generation.current++;
+      setIdentityReady(true);
       setSnapshot(result);
       setSelectedRosterMemberName(result.selectedRosterMemberName ?? nextRosterMemberName);
       return;
@@ -834,7 +865,9 @@ export function BracketClient(props: BracketClientProps) {
     setIdentityPickerOpen(false);
   }
 
-  async function vote(matchupSlot: number, side: "A" | "B") {
+  async function vote(matchup: PublicBracketSnapshotMatchup, side: "A" | "B") {
+    const { slot: matchupSlot, ballot } = matchup;
+    if (!ballot) return;
     setError(null);
     if (!identityReady) {
       setError("Still connecting your name. Try again in a moment.");
@@ -849,12 +882,13 @@ export function BracketClient(props: BracketClientProps) {
       return;
     }
 
+    const voteVersion = ++generation.current;
     setPendingVotes((previous) => ({ ...previous, [matchupSlot]: side }));
 
     const outcome = await fetchJson<PublicBracketSnapshot>(`/api/brackets/${token}/votes`, {
       method: "POST",
       headers: voteRequestHeaders(),
-      body: JSON.stringify({ matchupSlot, side }),
+      body: JSON.stringify({ matchupSlot, side, ballot }),
     });
 
     // Always release the card, whatever happened, so it never sticks on
@@ -867,9 +901,16 @@ export function BracketClient(props: BracketClientProps) {
 
     if (!outcome.ok || !outcome.data) {
       setError(outcome.ok ? "Vote failed. Try again." : outcome.error);
+      window.dispatchEvent(new Event("bracket-refresh"));
       return;
     }
 
+    if (voteVersion !== generation.current) {
+      window.dispatchEvent(new Event("bracket-refresh"));
+      return;
+    }
+    generation.current++;
+    lastEtagRef.current = null;
     const result = outcome.data;
     setSnapshot(result);
     setSelectedRosterMemberName(result.selectedRosterMemberName ?? selectedRosterMemberName);
@@ -1207,7 +1248,7 @@ export function BracketClient(props: BracketClientProps) {
   function renderPublicVote(matchup: PublicBracketSnapshotMatchup) {
     const pendingSide = pendingVotes[matchup.slot];
     const votedSide = pendingSide ?? matchup.voteState.votedSide;
-    const canVote = !pendingSide && matchup.voteState.canVote;
+    const canVote = identityReady && !pendingSide && matchup.voteState.canVote;
     // Someone switched off as away keeps results hidden like everyone else
     // who hasn't voted, so being switched back on later is still a fair vote.
     const viewerAway = isPublicSnapshot(snapshot) && snapshot.selectedRosterMemberAway;
@@ -1229,9 +1270,9 @@ export function BracketClient(props: BracketClientProps) {
     );
 
     return (
-      <section className="bw-vote-section" key={`slot-${matchup.slot}`}>
+      <section className="bw-vote-section" key={matchup.ballot ?? matchup.slot}>
         {!selectedRosterMemberName || votedSide ? (
-          <div className="bw-vote-prompt">
+          <div className="bw-vote-prompt" role="status">
             {!selectedRosterMemberName
               ? "Pick your name first, then vote"
               : pendingSide
@@ -1253,10 +1294,11 @@ export function BracketClient(props: BracketClientProps) {
                 } ${isPendingSelection && !isVotedWinner ? "is-selected" : ""}`}
                 disabled={!canVote || !entrant}
                 key={`${matchup.slot}-${side}`}
-                onClick={() => entrant && vote(matchup.slot, side)}
+                onClick={() => entrant && vote(matchup, side)}
+                aria-pressed={isVotedWinner}
                 type="button"
               >
-                <span className="bw-vote-card-check">✓</span>
+                <span className="bw-vote-card-check" aria-hidden="true">✓</span>
                 {renderEntrantImage(entrant, "bw-vote-card-media")}
                 <span className="bw-vote-card-name">{entrantLabel(entrant)}</span>
                 <span className="bw-vote-card-hint">
@@ -1273,7 +1315,7 @@ export function BracketClient(props: BracketClientProps) {
             <div className="bw-result-label">
               <span className="bw-result-label-name">{entrantLabel(matchup.entrantA)}</span>
               <div className="bw-result-stats">
-                <span className="bw-result-count">{matchup.votesA} votes</span>
+                <span className="bw-result-count">{voteLabel(matchup.votesA)}</span>
                 <span className="bw-result-pct">{votePctA}%</span>
               </div>
             </div>
@@ -1285,7 +1327,7 @@ export function BracketClient(props: BracketClientProps) {
             <div className="bw-result-label">
               <span className="bw-result-label-name">{entrantLabel(matchup.entrantB)}</span>
               <div className="bw-result-stats">
-                <span className="bw-result-count">{matchup.votesB} votes</span>
+                <span className="bw-result-count">{voteLabel(matchup.votesB)}</span>
                 <span className="bw-result-pct">{votePctB}%</span>
               </div>
             </div>
@@ -1293,7 +1335,7 @@ export function BracketClient(props: BracketClientProps) {
               <div className={resultBarBClassName} style={{ width: `${votePctB}%` }} />
             </div>
           </div>
-          <div className="bw-result-total">{matchup.totalVotes} total votes</div>
+          <div className="bw-result-total">{voteLabel(matchup.totalVotes, true)}</div>
         </div>
 
         {!canSeeVoteCounts ? (
@@ -1404,7 +1446,7 @@ export function BracketClient(props: BracketClientProps) {
           <div className="bw-matchup-result-header">
             <span>{entrantLabel(matchup.entrantA)}</span>
             <div className="bw-matchup-result-stats">
-              <span className="bw-res-count">{matchup.votesA} votes</span>
+              <span className="bw-res-count">{voteLabel(matchup.votesA)}</span>
               <span className="bw-res-pct">{aPct}%</span>
             </div>
           </div>
@@ -1416,7 +1458,7 @@ export function BracketClient(props: BracketClientProps) {
           <div className="bw-matchup-result-header">
             <span>{entrantLabel(matchup.entrantB)}</span>
             <div className="bw-matchup-result-stats">
-              <span className="bw-res-count">{matchup.votesB} votes</span>
+              <span className="bw-res-count">{voteLabel(matchup.votesB)}</span>
               <span className="bw-res-pct">{bPct}%</span>
             </div>
           </div>
@@ -1999,7 +2041,7 @@ export function BracketClient(props: BracketClientProps) {
               <div className="bw-card-title">Rounds</div>
               <p className="bw-muted" suppressHydrationWarning>
                 {liveRound.label} closes on its own
-                {hydrated ? ` in ${formatCountdown(liveRound.endsAt, nowTick)}` : ""}. End it early to close voting now
+                 in <Countdown target={liveRound.endsAt} />. End it early to close voting now
                 with the votes cast so far. The next round opens at its scheduled start: the next day&apos;s window for a
                 daily tournament, or straight away if rounds run back to back.
               </p>
@@ -2180,10 +2222,7 @@ export function BracketClient(props: BracketClientProps) {
                 {adminCurrentRound?.status === "tiebreaker"
                   ? "Tie"
                   : adminCurrentRound && hydrated
-                    ? formatCountdown(
-                        adminCurrentRound.status === "upcoming" ? adminCurrentRound.startsAt : adminCurrentRound.endsAt,
-                        nowTick,
-                      )
+                    ? <Countdown target={adminCurrentRound.status === "upcoming" ? adminCurrentRound.startsAt : adminCurrentRound.endsAt} />
                     : "-"}
               </div>
               <div className="bw-stat-label">
@@ -2245,6 +2284,7 @@ export function BracketClient(props: BracketClientProps) {
             </div>
             {ADMIN_SECTION_LABELS.map(([section, label]) => (
               <a
+                aria-current={adminSection === section ? "page" : undefined}
                 className={`bw-sidebar-link ${adminSection === section ? "active" : ""}`}
                 href={adminWorkspacePath(snapshot.id, section)}
                 key={section}
@@ -2266,7 +2306,7 @@ export function BracketClient(props: BracketClientProps) {
             ))}
           </aside>
           <main className="bw-admin-content">
-            {error ? <p className="bw-error-text">{error}</p> : null}
+            {error ? <p role="alert" className="bw-error-text">{error}</p> : null}
             {renderTieBreakerPanel()}
             {renderAdminSection()}
           </main>
@@ -2292,7 +2332,7 @@ export function BracketClient(props: BracketClientProps) {
             <div className="bw-topic-round-badge">Archive</div>
             <h1 className="bw-topic-title">{snapshot.title}</h1>
             <p className="bw-topic-meta">
-              Champion: {champion ?? "TBD"} · {snapshot.totalVotes} total votes
+              Champion: {champion ?? "TBD"} · {voteLabel(snapshot.totalVotes, true)}
             </p>
             <p className="bw-topic-meta">{currentRoundBanner.body}</p>
           </header>
@@ -2304,7 +2344,7 @@ export function BracketClient(props: BracketClientProps) {
 
   return (
     <div className="bw-vote-app">
-      {mode === "public" && identityPickerOpen ? (
+      {mode === "public" && identityPickerOpen && snapshot.status === "live" ? (
         <div
           className="bw-modal-backdrop"
           onClick={(event) => {
@@ -2353,17 +2393,18 @@ export function BracketClient(props: BracketClientProps) {
             ) : (
               <>
             <p className="bw-modal-sub">
-              Pick your name to cast your vote. Each name works on one device, and names already picked on
-              another device are hidden.
+              {identityReady ? "Pick your name to vote. Scroll through the list to see more names." : "Connecting to the tournament…"}
             </p>
+            {error && <p className="bw-error-text" role="alert">{error}</p>}
             {pickableRosterMembers.length ? (
-              <div className="bw-modal-roster">
+              <div className="bw-modal-roster" aria-label="Available names" role="group">
                 {pickableRosterMembers.map((member) => (
                   <button
                     className={`bw-roster-btn ${
                       member.isYou || member.name === selectedRosterMemberName ? "selected" : ""
                     }`}
                     key={member.name}
+                    disabled={!identityReady}
                     onClick={() => void handleRosterSelection(member.name)}
                     type="button"
                   >
@@ -2389,10 +2430,10 @@ export function BracketClient(props: BracketClientProps) {
           Bored<span>@Work</span>
         </Link>
         <div className="bw-nav-topic">{snapshot.title}</div>
-        <button className="bw-nav-identity" onClick={() => setIdentityPickerOpen(true)} type="button">
+        {snapshot.status === "live" && <button className="bw-nav-identity" onClick={() => setIdentityPickerOpen(true)} type="button">
           <span className="bw-nav-avatar">{selectedRosterMemberDisplayName?.slice(0, 1) ?? "?"}</span>
           <span>{selectedRosterMemberDisplayName ?? "Choose name"}</span>
-        </button>
+        </button>}
       </nav>
 
       <main className="bw-page">
@@ -2404,11 +2445,18 @@ export function BracketClient(props: BracketClientProps) {
           </div>
           <h1 className="bw-topic-title">{snapshot.title}</h1>
           <p className="bw-topic-meta">
-            {snapshot.entrants.length} contenders · {snapshot.currentRoundUniqueVoters} / {eligiblePlayers} voted
+            {snapshot.entrants.length} contenders · {currentRound
+              ? `${snapshot.currentRoundUniqueVoters} / ${eligiblePlayers} finished voting`
+              : voteLabel(snapshot.totalVotes)}
           </p>
-          <p className="bw-topic-meta" suppressHydrationWarning>
-            {hydrated ? currentRoundBanner.body : "Syncing round timing..."}
-          </p>
+          {activeMatchups.length > 0 && <p className="bw-topic-meta">{currentRoundBanner.body}</p>}
+          {activeMatchups.length > 0 && selectedRosterMemberName && isPublicSnapshot(snapshot) && !snapshot.selectedRosterMemberAway && (
+            <p className="bw-ballot-progress" role="status">
+              {activeMatchups.every((m) => !m.voteState.canVote)
+                ? "All your votes are in for this round."
+                : `${activeMatchups.filter((m) => !m.voteState.canVote).length} of ${activeMatchups.length} picks saved`}
+            </p>
+          )}
         </header>
 
         {error ? <p className="bw-error-text">{error}</p> : null}
@@ -2423,7 +2471,7 @@ export function BracketClient(props: BracketClientProps) {
           activeMatchups.map((matchup) => renderPublicVote(matchup as PublicBracketSnapshotMatchup))
         ) : (
           <section className="bw-vote-section">
-            <div className="bw-vote-prompt">{currentRoundBanner.title}</div>
+            <div className="bw-vote-prompt">{champion ? `Champion · ${champion}` : currentRoundBanner.title}</div>
             <p className="bw-muted bw-empty-message">{currentRoundBanner.body}</p>
           </section>
         )}

@@ -12,7 +12,7 @@ import type {
 } from "@/lib/workquiz/types";
 
 /**
- * The whole store is one JSON row rewritten on every write, so the log is
+ * Each game is a JSON row rewritten on each change, so its log is
  * capped. Votes carry their own client info, so dropping old events never
  * loses the per-vote evidence.
  */
@@ -77,6 +77,7 @@ export function buildVoteWatch(bracket: BracketRecord): VoteWatchSnapshot {
 
   // Everything that proves "this browser acted as this person".
   const observations: Observation[] = [];
+  const voteCounts = new Map<string, number>();
   for (const event of events) {
     if ((event.type === "claim" || event.type === "reclaim") && event.client && event.rosterMemberId) {
       observations.push({ rosterMemberId: event.rosterMemberId, client: event.client, at: event.at });
@@ -85,6 +86,7 @@ export function buildVoteWatch(bracket: BracketRecord): VoteWatchSnapshot {
   for (const round of bracket.rounds) {
     for (const matchup of round.matchups) {
       for (const vote of matchup.votes) {
+        voteCounts.set(vote.rosterMemberId, (voteCounts.get(vote.rosterMemberId) ?? 0) + 1);
         if (vote.client) {
           observations.push({ rosterMemberId: vote.rosterMemberId, client: vote.client, at: vote.createdAt });
         }
@@ -207,18 +209,16 @@ export function buildVoteWatch(bracket: BracketRecord): VoteWatchSnapshot {
     boundBrowserByMember.set(rosterMemberId, browserIdForToken(token));
   }
 
+  const byMember = new Map<string, Observation[]>();
+  for (const item of observations) {
+    const list = byMember.get(item.rosterMemberId) ?? [];
+    list.push(item);
+    byMember.set(item.rosterMemberId, list);
+  }
   const members: VoteWatchMember[] = bracket.rosterMembers.map((member) => {
-    const mine = observations.filter((observation) => observation.rosterMemberId === member.id);
+    const mine = byMember.get(member.id) ?? [];
     const latest = mine.at(-1);
-    const votesCast = bracket.rounds.reduce(
-      (total, round) =>
-        total +
-        round.matchups.reduce(
-          (count, matchup) => count + matchup.votes.filter((vote) => vote.rosterMemberId === member.id).length,
-          0,
-        ),
-      0,
-    );
+    const votesCast = voteCounts.get(member.id) ?? 0;
     const boundBrowserId = boundBrowserByMember.get(member.id) ?? null;
 
     return {

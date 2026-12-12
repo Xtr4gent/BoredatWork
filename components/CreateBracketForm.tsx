@@ -656,7 +656,7 @@ export function CreateBracketForm({
           onClick={() => refreshPhotoSuggestion(suggestion.name)}
           type="button"
         >
-          {isRefreshing ? "Searching..." : "Find another"}
+          {isRefreshing ? "Searching..." : "Try another · may use 1 search credit"}
         </button>
         <div className="bw-photo-manual-row">
           <input
@@ -796,7 +796,7 @@ export function CreateBracketForm({
                 onClick={handlePhotoLookup}
                 type="button"
               >
-                {isPhotoLookupLoading ? "Finding photos..." : "Find photos"}
+                {isPhotoLookupLoading ? "Finding photos..." : "Find photos on Wikimedia"}
               </button>
               {showPhotoReview && foundPhotoSuggestions.length ? (
                 <button className="bw-time-btn sel" onClick={applyPhotoSuggestions} type="button">

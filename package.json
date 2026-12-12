@@ -12,6 +12,8 @@
     "test": "node --import tsx --test --test-concurrency=1 tests/**/*.test.ts"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/syne": "^5.3.1",
     "@types/pg": "^8.20.0",
     "nanoid": "^5.1.7",
     "next": "16.2.2",

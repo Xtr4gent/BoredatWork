@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { BracketClient } from "@/components/BracketClient";
-import { buildSnapshot, findBracketById } from "@/lib/workquiz/bracket";
+import { buildPublicSnapshot, findBracketById } from "@/lib/workquiz/bracket";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +17,12 @@ export default async function PastBracketPage({
     notFound();
   }
 
-  if (bracket.kind === "test") {
+  if (bracket.kind === "test" || bracket.rounds.at(-1)?.status !== "closed" || !bracket.rounds.at(-1)?.matchups[0]?.winnerEntrantId) {
     notFound();
   }
 
-  const snapshot = buildSnapshot(bracket);
+  const snapshot = buildPublicSnapshot(bracket);
+  snapshot.rosterMembers = [];
 
   return <BracketClient initialSnapshot={snapshot} mode="history" token={bracket.publicToken} />;
 }

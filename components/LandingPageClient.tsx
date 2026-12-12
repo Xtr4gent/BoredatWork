@@ -3,23 +3,23 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import type { AdminHistoryItem } from "@/lib/workquiz/types";
+import type { PublicSummary } from "@/lib/workquiz/store";
 
 const STEPS = [
   {
     num: "01",
     title: "Topic Drops",
-    desc: "The admin picks a random topic and seeds the contenders into a bracket.",
+    desc: "The organiser chooses a topic and pairs up the contenders.",
   },
   {
     num: "02",
     title: "Head-to-Head",
-    desc: "Options are matched up in a round-robin single elimination format.",
+    desc: "Each winner advances to the next round. One loss and you’re out.",
   },
   {
     num: "03",
     title: "Office Votes",
-    desc: "Everyone clicks the link and picks their favourite — no sign-up needed.",
+    desc: "Choose your name and vote once in each matchup. No sign-up needed.",
   },
   {
     num: "04",
@@ -32,6 +32,7 @@ const tournamentDateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
   year: "numeric",
+  timeZone: "America/Toronto",
 });
 
 function formatTournamentDate(value: string) {
@@ -40,27 +41,37 @@ function formatTournamentDate(value: string) {
 
 type LandingPageClientProps = {
   initialIsLive: boolean;
-  pastTopics: AdminHistoryItem[];
+  initialTitle: string | null;
+  pastTopics: PublicSummary[];
 };
 
 export default function LandingPageClient({
   initialIsLive,
+  initialTitle,
   pastTopics,
 }: LandingPageClientProps) {
-  const [isLive, setIsLive] = useState<boolean | null>(initialIsLive);
+  const [isLive, setIsLive] = useState(initialIsLive);
+  const [title, setTitle] = useState(initialTitle);
 
   useEffect(() => {
+    let pending = false;
+    const controller = new AbortController();
     async function check() {
+      if (pending) return;
+      pending = true;
       try {
-        const response = await fetch("/api/status", { cache: "no-store" });
-        const data = (await response.json()) as { live?: boolean };
+        const response = await fetch("/api/status?live=1", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) return;
+        const data = (await response.json()) as { live: boolean; title: string | null };
+        setTitle(data.title);
         setIsLive(Boolean(data.live));
       } catch {
-        setIsLive(false);
+        // Keep the last confirmed state through a network interruption.
+      } finally {
+        pending = false;
       }
     }
 
-    void check();
     // Hidden tabs skip polling entirely; we re-check the moment the user
     // returns so the banner never looks stale.
     const id = window.setInterval(() => {
@@ -78,6 +89,7 @@ export default function LandingPageClient({
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
+      controller.abort();
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -101,54 +113,53 @@ export default function LandingPageClient({
     return () => io.disconnect();
   }, []);
 
-  const liveKnown = isLive !== null;
+  const destination = title ? "/voting" : pastTopics.length ? "#past" : "#how";
+  const action = isLive ? "Cast your vote →" : title ? "View tournament →" : pastTopics.length ? "Explore past winners ↓" : "How to play ↓";
 
   return (
     <main>
-      {liveKnown ? (
+
         <div className={`live-strip ${isLive ? "live-strip--on" : "live-strip--off"}`}>
           <span className="live-strip__dot" />
           {isLive ? (
             <>
-              Tournament is live right now —{" "}
+              <span>{title} · Voting is open</span>
               <Link href="/voting" className="live-strip__link">
                 join the vote →
               </Link>
             </>
           ) : (
-            "No tournament running right now — check back soon"
+            title ? <span>{title} · Voting is closed</span> : "Between tournaments · Check back soon"
           )}
         </div>
-      ) : null}
 
       <section className="lp-hero shell">
         <div className="lp-hero__copy">
-          <span className="eyebrow">WorkQuiz · Office Tournament</span>
+          <span className="eyebrow">Office tournaments</span>
           <h1 className="lp-hero__h1">
             Bored
             <br />
             <span className="lp-hero__accent">@Work.</span>
           </h1>
           <p className="lp-hero__sub">
-            A random topic. Your whole team. One winner. The bracket game that turns office
-            debates into something you actually look forward to.
+            Settle an office debate, one matchup at a time. Pick your favourites and see who takes the title.
           </p>
           <div className="lp-hero__cta">
             <Link
-              href="/voting"
-              className={`primary-button lp-cta-main ${isLive ? "" : "lp-cta-dim"}`}
+              href={destination}
+              className="primary-button lp-cta-main"
             >
-              {isLive ? "Cast Your Vote →" : "View Current Tournament →"}
+              {action}
             </Link>
-            <a href="#how" className="pill">
+            {destination !== "#how" && <a href="#how" className="pill">
               How it works ↓
-            </a>
+            </a>}
           </div>
         </div>
 
         <div className="panel lp-bracket-card">
-          <span className="eyebrow">Live example</span>
-          <p className="lp-bracket-card__topic">🎬 Best 90s Movie</p>
+          <span className="eyebrow">Sample bracket</span>
+          <p className="lp-bracket-card__topic">Best ’90s movie</p>
           <div className="lp-bracket">
             <div className="lp-bracket__col">
               <p className="lp-bracket__label">Semis</p>
@@ -173,7 +184,7 @@ export default function LandingPageClient({
             <div className="lp-bracket__col">
               <p className="lp-bracket__label">Champion</p>
               <div className="lp-bracket__match" style={{ marginTop: 28 }}>
-                <div className="lp-bracket__opt lp-bracket__opt--champ">🏆 The Matrix</div>
+                <div className="lp-bracket__opt lp-bracket__opt--champ">The Matrix</div>
               </div>
             </div>
           </div>
@@ -183,13 +194,13 @@ export default function LandingPageClient({
       <div className="lp-ticker" aria-hidden>
         <div className="lp-ticker__track">
           {[
-            "Round Robin",
+            "Head to Head",
             "Single Elimination",
             "Random Topics",
             "Office-wide Voting",
             "One Champion",
             "No Spreadsheets",
-            "Round Robin",
+            "Head to Head",
             "Single Elimination",
             "Random Topics",
             "Office-wide Voting",
@@ -228,7 +239,7 @@ export default function LandingPageClient({
         </div>
       </section>
 
-      <section className="lp-past shell">
+      <section id="past" className="lp-past shell">
         <div className="reveal">
           <span className="eyebrow">Past Tournaments</span>
           <h2 className="lp-section-h2">
@@ -247,15 +258,15 @@ export default function LandingPageClient({
                 style={{ transitionDelay: `${index * 0.08}s` }}
               >
                 <span className="eyebrow lp-topic-card__eyebrow">
-                  Tournament #{pastTopics.length - index} · {formatTournamentDate(topic.tournamentDate)}
+                  {formatTournamentDate(topic.tournamentDate)}
                 </span>
                 <p className="lp-topic-card__topic">{topic.title}</p>
                 <p className="eyebrow lp-topic-card__champion-label">Champion</p>
                 <p className="lp-topic-card__winner">🏆 {topic.winnerName}</p>
                 <div className="lp-topic-card__tags">
-                  {topic.entrantNames.map((contender) => (
+                  {topic.entrantNames.map((contender, seed) => (
                     <span
-                      key={contender}
+                      key={seed}
                       className={`lp-topic-card__tag ${
                         contender === topic.winnerName ? "lp-topic-card__tag--win" : ""
                       }`}
@@ -268,33 +279,26 @@ export default function LandingPageClient({
             ))
           ) : (
             <div className="panel lp-topic-card reveal">
-              <span className="eyebrow lp-topic-card__eyebrow">Tournament #1</span>
-              <p className="lp-topic-card__topic">Best Chocolate Bar</p>
-              <p className="eyebrow lp-topic-card__champion-label">Champion</p>
-              <p className="lp-topic-card__winner">🏆 Waiting for first winner</p>
-              <div className="lp-topic-card__tags">
-                <span className="lp-topic-card__tag">Mars</span>
-                <span className="lp-topic-card__tag">Kit Kat</span>
-                <span className="lp-topic-card__tag">Coffee Crisp</span>
-                <span className="lp-topic-card__tag">Reese&apos;s</span>
-              </div>
+              <span className="eyebrow">First tournament</span>
+              <p className="lp-topic-card__topic">Who will win?</p>
+              <p className="muted">The first champion will appear here after the final vote.</p>
             </div>
           )}
         </div>
       </section>
 
-      <section className="lp-cta-section shell reveal">
+      {title && <section className="lp-cta-section shell reveal">
         <div className="panel lp-cta-panel">
           <span className="eyebrow">Ready?</span>
-          <h2 className="lp-cta-panel__h2">Your vote awaits.</h2>
-          <p className="muted lp-cta-panel__sub">Takes 10 seconds. Arguments last all week.</p>
+          <h2 className="lp-cta-panel__h2">{title}</h2>
+          <p className="muted lp-cta-panel__sub">{isLive ? "Pick your favourites before voting closes." : "See the latest results."}</p>
           <div className="lp-cta-panel__actions">
             <Link href="/voting" className="primary-button">
-              {isLive ? "Cast Your Vote →" : "View Tournament →"}
+              {action}
             </Link>
           </div>
         </div>
-      </section>
+      </section>}
 
       <footer className="lp-footer shell">
         <span className="muted">© {new Date().getFullYear()} Bored@Work</span>

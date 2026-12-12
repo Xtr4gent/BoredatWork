@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { buildAdminSnapshot, clearVoterBindings, matchesAdminKey } from "@/lib/workquiz/bracket";
+import { adminScope, buildAdminSnapshot, clearVoterBindings, matchesAdminKey } from "@/lib/workquiz/bracket";
 import { publish } from "@/lib/workquiz/realtime";
 import { updateStore } from "@/lib/workquiz/store";
 
@@ -21,7 +21,7 @@ export async function POST(
     clearVoterBindings(mutable);
     updatedBracketPublicToken = mutable.publicToken;
     return store;
-  }).catch((error) => {
+  }, adminScope(adminToken)).catch((error) => {
     if (error instanceof Error && error.message === "Bracket not found.") {
       return null;
     }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import {
+  adminScope,
   buildAdminSnapshot,
   copyForUndo,
   disableBracket,
@@ -36,7 +37,7 @@ export async function POST(
     recordUndo(mutable, "shutdown", copy);
     updatedBracketPublicToken = mutable.publicToken;
     return store;
-  }).catch((error) => {
+  }, adminScope(adminToken)).catch((error) => {
     if (error instanceof Error && error.message === "Bracket not found.") {
       return null;
     }
