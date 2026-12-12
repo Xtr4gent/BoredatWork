@@ -60,7 +60,7 @@ Rules:
 
 ## Layout
 - Mobile first where players use it (`/voting`): single column, large tap targets.
-- Admin: sidebar + content on desktop; at 850px and below, section links form a horizontally scrollable strip and the main tabs wrap onto a second row.
+- The desktop admin workspace uses a sidebar. At 850px and below, the main tabs move to a second row. The tournament name and status appear above the section links, which wrap so every section stays visible.
 - Phone width: 16px side gutters, no horizontal page scroll.
 
 ## Rules
