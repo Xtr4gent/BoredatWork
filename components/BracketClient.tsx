@@ -2561,12 +2561,19 @@ export function BracketClient(props: BracketClientProps) {
           <PlayerTools
             key={snapshot.run + snapshot.selectedRosterMemberName}
             game={snapshot}
-            onSaved={(data) => setSnapshot((current) =>
-              isPublicSnapshot(current) && current.run === snapshot.run &&
-              current.selectedRosterMemberName === snapshot.selectedRosterMemberName
-                ? { ...current, ...data }
-                : current
-            )}
+            onSaved={(data) => {
+              // Reject pre-save responses. Replay an in-flight refresh so we
+              // still receive unrelated changes, such as a host restart.
+              generation.current++;
+              lastEtagRef.current = null;
+              if (busy.current) queued.current = true;
+              setSnapshot((current) =>
+                isPublicSnapshot(current) && current.run === snapshot.run &&
+                current.selectedRosterMemberName === snapshot.selectedRosterMemberName
+                  ? { ...current, ...data }
+                  : current
+              );
+            }}
           />
         )}
         {isPublicSnapshot(snapshot) && snapshot.selectedRosterMemberAway ? (
