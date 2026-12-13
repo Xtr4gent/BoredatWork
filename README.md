@@ -78,6 +78,21 @@ A missing database or exhausted budget leaves Wikimedia available.
 
 Run tests only on disposable storage. The test suite resets its store.
 
+## Admin navigation
+
+Choose Active, Queued, Tests or History on /admin, then Manage. In Players,
+search by name or vote status and select a player to inspect their ballots.
+Attendance controls who can vote today. Missed rounds retains the copy action
+for the entire round, even when viewing one page. Vote Watch separates flags,
+devices and activity. In Results choose a round, then expand Individual votes.
+Settings groups publishing, round controls and resets. Use Left and Right or
+Home and End when a tab has focus.
+
+Open Tools for calendar, participation, ideas, activity, office and backups.
+Long reports have a tournament title filter and paged links. Office edits
+are shared across Directory, Game defaults and Costs. Save before leaving
+Office. The appearance button sits in the header on smaller admin screens.
+
 ## Office tools
 
 The host desk at /admin links to /admin/tools. Set the office name, player groups,

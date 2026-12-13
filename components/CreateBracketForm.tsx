@@ -1,4 +1,5 @@
 "use client";
+import { AdminTabs, Pane, AdminList } from "./AdminViews";
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { RuleFields } from "./OfficeControls";
@@ -343,7 +344,10 @@ export function CreateBracketForm({
   }, [draft, isStorageReady, draftKey]);
   function saveTemplate() {
     const items = [draft, ...templates.filter((x) => x.title !== title)].slice(0, 20);
-    if (templates.some((t) => t.title === title) && !confirm("Replace this device’s saved template for " + title + "?"))
+    if (
+      templates.some((t) => t.title === title) &&
+      !confirm("Replace this device’s saved template for " + title + "?")
+    )
       return;
     try {
       localStorage.setItem("bw.templates", JSON.stringify(items));
@@ -355,7 +359,9 @@ export function CreateBracketForm({
   }
   function syncQualifierNames(nextEntrants: EntrantInput[]) {
     const availableEntrants = new Set(nextEntrants.map((entrant) => contenderName(entrant).toLowerCase()));
-    setDirectQualifierNames((previous) => previous.filter((name) => availableEntrants.has(name.toLowerCase())));
+    setDirectQualifierNames((previous) =>
+      previous.filter((name) => availableEntrants.has(name.toLowerCase())),
+    );
   }
 
   function setEntrantsState(
@@ -440,7 +446,9 @@ export function CreateBracketForm({
       });
       if (nextSuggestion) {
         setPhotoSuggestions((previous) =>
-          previous.map((suggestion) => (suggestionNameKey(suggestion.name) === key ? nextSuggestion : suggestion)),
+          previous.map((suggestion) =>
+            suggestionNameKey(suggestion.name) === key ? nextSuggestion : suggestion,
+          ),
         );
       }
     } catch (error) {
@@ -524,7 +532,10 @@ export function CreateBracketForm({
       return;
     }
 
-    if (new Set(payload.rosterMembers.map((member) => member.toLowerCase())).size !== payload.rosterMembers.length) {
+    if (
+      new Set(payload.rosterMembers.map((member) => member.toLowerCase())).size !==
+      payload.rosterMembers.length
+    ) {
       setError("Roster names must be unique.");
       return;
     }
@@ -691,7 +702,8 @@ export function CreateBracketForm({
 
   const foundPhotoSuggestions = photoSuggestions.filter((suggestion) => suggestion.status === "found");
 
-  const rosterIsUnique = new Set(rosterMembers.map((member) => member.toLowerCase())).size === rosterMembers.length;
+  const rosterIsUnique =
+    new Set(rosterMembers.map((member) => member.toLowerCase())).size === rosterMembers.length;
   const stepProblems = [
     !title.trim()
       ? "Give the tournament a topic."
@@ -715,6 +727,7 @@ export function CreateBracketForm({
       setPreviewSnapshot(null);
       setPreviewError(null);
     }
+    window.scrollTo({ top: 0 });
     setStep(index);
     setFurthestStep((current) => Math.max(current, index));
   };
@@ -779,10 +792,16 @@ export function CreateBracketForm({
               Round one runs {firstDayLabel} from {windowLabel}. Dates move forward past excluded days.
             </small>
           </label>
-          <RuleFields rules={rules} change={change} />
+          <details className="bw-fold" open={!!stepProblems[0] && !!title.trim() && !!roundDate}>
+            <summary>
+              Hours, closures &amp; ties ·{" "}
+              {rules.ties === "sudden" ? "Sudden death" : rules.ties === "random" ? "Random draw" : "Manual"}
+            </summary>
+            <RuleFields rules={rules} change={change} />
+          </details>
           <label className="bw-check">
-            <input type="checkbox" checked={queued} onChange={(e) => queue(e.target.checked)} /> Queue for automatic
-            launch on the opening date
+            <input type="checkbox" checked={queued} onChange={(e) => queue(e.target.checked)} /> Queue for
+            automatic launch on the opening date
           </label>
           <p className="bw-muted" role="status">
             {notice || "This draft saves on this device."}
@@ -809,198 +828,234 @@ export function CreateBracketForm({
       ) : null}
 
       {step === 1 ? (
-        <>
-          <div className="bw-card">
-            <div className="bw-card-title">Contenders</div>
-            <label className="bw-field">
-              <span>Paste your list</span>
-              <textarea
-                placeholder={"One per line, or Name | https://image-url"}
-                rows={10}
-                value={entrantsText}
-                onChange={(event) => handleEntrantsTextChange(event.target.value)}
-              />
-              <small>
-                {entrants.length} contender{entrants.length === 1 ? "" : "s"} ready. Add optional pictures with{" "}
-                <code>Name | https://image-url</code>.
-              </small>
-            </label>
-            <div className="bw-photo-lookup-actions">
-              <button
-                className="bw-time-btn"
-                disabled={isPhotoLookupLoading || !!contenderParse.error}
-                onClick={handlePhotoLookup}
-                type="button"
-              >
-                {isPhotoLookupLoading ? "Finding photos..." : "Find photos on Wikimedia"}
-              </button>
-              {showPhotoReview && foundPhotoSuggestions.length ? (
-                <button className="bw-time-btn sel" onClick={applyPhotoSuggestions} type="button">
-                  Apply {foundPhotoSuggestions.length} suggestion{foundPhotoSuggestions.length === 1 ? "" : "s"}
+        <AdminTabs label="Contender setup">
+          <Pane value="list" label="List" count={entrants.length}>
+            <div className="bw-card">
+              <div className="bw-card-title">Contenders</div>
+              <label className="bw-field">
+                <span>Paste your list</span>
+                <textarea
+                  placeholder={"One per line, or Name | https://image-url"}
+                  rows={7}
+                  value={entrantsText}
+                  onChange={(event) => handleEntrantsTextChange(event.target.value)}
+                />
+                <small>
+                  {entrants.length} contender{entrants.length === 1 ? "" : "s"} ready. Add optional pictures
+                  with <code>Name | https://image-url</code>.
+                </small>
+              </label>
+              {contenderParse.error ? <p className="bw-error-text">{contenderParse.error}</p> : null}
+            </div>
+          </Pane>
+          <Pane value="photos" label="Photos" count={entrantsWithImages.length}>
+            <div className="bw-card">
+              <div className="bw-card-title">Photos</div>
+              <div className="bw-photo-lookup-actions">
+                <button
+                  className="bw-time-btn"
+                  disabled={isPhotoLookupLoading || !!contenderParse.error}
+                  onClick={handlePhotoLookup}
+                  type="button"
+                >
+                  {isPhotoLookupLoading ? "Finding photos..." : "Find photos on Wikimedia"}
                 </button>
+                {showPhotoReview && foundPhotoSuggestions.length ? (
+                  <button className="bw-time-btn sel" onClick={applyPhotoSuggestions} type="button">
+                    Apply {foundPhotoSuggestions.length} suggestion
+                    {foundPhotoSuggestions.length === 1 ? "" : "s"}
+                  </button>
+                ) : null}
+              </div>
+              <small className="bw-muted">
+                Finds free Wikimedia images for contenders without a picture.
+              </small>
+              {photoLookupError ? <p className="bw-error-text">{photoLookupError}</p> : null}
+              {showPhotoReview ? (
+                <div className="bw-photo-lookup-panel">
+                  <div className="bw-photo-lookup-header">
+                    <span className="bw-card-label">Photo suggestions</span>
+                    <strong>{foundPhotoSuggestions.length} found</strong>
+                  </div>
+                  <AdminList
+                    className="bw-photo-lookup-list"
+                    label="photo suggestions"
+                    size={4}
+                    terms={photoSuggestions.map((s) => s.name)}
+                  >
+                    {photoSuggestions.map((suggestion, index) => (
+                      <div className="bw-photo-lookup-item" key={`${suggestion.name}-${index}`}>
+                        <div>
+                          <strong>{suggestion.name}</strong>
+                          <small>{suggestion.reason}</small>
+                        </div>
+                        <div className="bw-photo-suggestion-content">
+                          {suggestion.status === "found" && suggestion.imageUrl ? (
+                            <span
+                              className="bw-photo-suggestion-thumb"
+                              style={{
+                                backgroundImage: `url("${suggestion.thumbnailUrl ?? suggestion.imageUrl}")`,
+                              }}
+                            />
+                          ) : null}
+                          {renderSuggestionActions(suggestion)}
+                        </div>
+                      </div>
+                    ))}
+                  </AdminList>
+                </div>
+              ) : null}
+              {showAppliedPhotoPreview ? (
+                <div className="bw-photo-applied-preview">
+                  <div className="bw-photo-applied-header">
+                    <span className="bw-card-label">Applied photo preview</span>
+                    <strong>
+                      {entrantsWithImages.length}/{entrants.length} with images
+                    </strong>
+                  </div>
+                  <small>
+                    Click any tile to open the image. Edit the List tab to swap a bad URL before launch.
+                  </small>
+                  <AdminList
+                    className="bw-photo-applied-grid"
+                    label="photos"
+                    size={8}
+                    terms={entrantsWithImages.map((e) => e.name)}
+                  >
+                    {entrantsWithImages.map((entrant) => (
+                      <a
+                        className="bw-photo-applied-card"
+                        href={entrant.imageUrl}
+                        key={`${entrant.name}-${entrant.imageUrl}`}
+                        rel="noreferrer"
+                        target="_blank"
+                      >
+                        <span
+                          className="bw-photo-applied-image"
+                          style={{ backgroundImage: `url("${entrant.imageUrl}")` }}
+                        />
+                        <span>{entrant.name}</span>
+                      </a>
+                    ))}
+                  </AdminList>
+                </div>
               ) : null}
             </div>
-            <small className="bw-muted">
-              Searches Wikimedia and Google Images for any contender without a picture.
-            </small>
-            {photoLookupError ? <p className="bw-error-text">{photoLookupError}</p> : null}
-            {showPhotoReview ? (
-              <div className="bw-photo-lookup-panel">
-                <div className="bw-photo-lookup-header">
-                  <span className="bw-card-label">Photo suggestions</span>
-                  <strong>{foundPhotoSuggestions.length} found</strong>
-                </div>
-                <div className="bw-photo-lookup-list">
-                  {photoSuggestions.map((suggestion, index) => (
-                    <div className="bw-photo-lookup-item" key={`${suggestion.name}-${index}`}>
-                      <div>
-                        <strong>{suggestion.name}</strong>
-                        <small>{suggestion.reason}</small>
-                      </div>
-                      <div className="bw-photo-suggestion-content">
-                        {suggestion.status === "found" && suggestion.imageUrl ? (
-                          <span
-                            className="bw-photo-suggestion-thumb"
-                            style={{ backgroundImage: `url("${suggestion.thumbnailUrl ?? suggestion.imageUrl}")` }}
-                          />
-                        ) : null}
-                        {renderSuggestionActions(suggestion)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {showAppliedPhotoPreview ? (
-              <div className="bw-photo-applied-preview">
-                <div className="bw-photo-applied-header">
-                  <span className="bw-card-label">Applied photo preview</span>
-                  <strong>
-                    {entrantsWithImages.length}/{entrants.length} with images
-                  </strong>
-                </div>
-                <small>Click any tile to open the image. Edit any line above to swap a bad URL before launch.</small>
-                <div className="bw-photo-applied-grid">
-                  {entrantsWithImages.map((entrant) => (
-                    <a
-                      className="bw-photo-applied-card"
-                      href={entrant.imageUrl}
-                      key={`${entrant.name}-${entrant.imageUrl}`}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      <span
-                        className="bw-photo-applied-image"
-                        style={{ backgroundImage: `url("${entrant.imageUrl}")` }}
-                      />
-                      <span>{entrant.name}</span>
-                    </a>
-                  ))}
+          </Pane>
+          {entrants.length >= 4 && (
+            <Pane value="play" label="Play-in">
+              <div className="bw-card">
+                <div className="bw-qualifier-panel">
+                  <span className="bw-card-label">Play-in round (optional)</span>
+                  <small>
+                    Pick contenders that go straight into the main bracket. Everyone else plays a play-in
+                    match first, and the winners fill the remaining spots.
+                  </small>
+                  <AdminList className="bw-qualifier-chips" label="contenders" size={10} terms={entrantNames}>
+                    {entrantNames.map((name) => {
+                      const selected = directQualifierNames.some(
+                        (entry) => entry.toLowerCase() === name.toLowerCase(),
+                      );
+                      return (
+                        <button
+                          className={selected ? "bw-time-btn sel" : "bw-time-btn"}
+                          key={name}
+                          onClick={() => toggleDirectQualifier(name)}
+                          type="button"
+                        >
+                          {selected ? "Straight in: " : "Play-in: "}
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </AdminList>
                 </div>
               </div>
-            ) : null}
-            {contenderParse.error ? <p className="bw-error-text">{contenderParse.error}</p> : null}
-            {entrants.length >= 4 ? (
-              <div className="bw-qualifier-panel">
-                <span className="bw-card-label">Play-in round (optional)</span>
-                <small>
-                  Pick contenders that go straight into the main bracket. Everyone else plays a play-in match first, and
-                  the winners fill the remaining spots.
-                </small>
-                <div className="bw-qualifier-chips">
-                  {entrantNames.map((name) => {
-                    const selected = directQualifierNames.some((entry) => entry.toLowerCase() === name.toLowerCase());
-                    return (
-                      <button
-                        className={selected ? "bw-time-btn sel" : "bw-time-btn"}
-                        key={name}
-                        onClick={() => toggleDirectQualifier(name)}
-                        type="button"
-                      >
-                        {selected ? "Straight in: " : "Play-in: "}
-                        {name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-          </div>
+            </Pane>
+          )}
 
-          {entrants.length > 1 ? (
-            <div className="bw-card">
-              <div className="bw-card-header-row">
-                <div className="bw-card-title">Seeding</div>
-                <div className="bw-seed-mode">
-                  <button
-                    className={seedingMode === "manual" ? "bw-time-btn sel" : "bw-time-btn"}
-                    onClick={() => handleSeedingModeChange("manual")}
-                    type="button"
-                  >
-                    My order
-                  </button>
-                  <button
-                    className={seedingMode === "random" ? "bw-time-btn sel" : "bw-time-btn"}
-                    onClick={() => handleSeedingModeChange("random")}
-                    type="button"
-                  >
-                    Random
-                  </button>
-                  {seedingMode === "random" ? (
-                    <button className="bw-time-btn" onClick={reshufflePreview} type="button">
-                      Reshuffle
+          {entrants.length > 1 && (
+            <Pane value="seeding" label="Seeding">
+              <div className="bw-card">
+                <div className="bw-card-header-row">
+                  <div className="bw-card-title">Seeding</div>
+                  <div className="bw-seed-mode">
+                    <button
+                      className={seedingMode === "manual" ? "bw-time-btn sel" : "bw-time-btn"}
+                      onClick={() => handleSeedingModeChange("manual")}
+                      type="button"
+                    >
+                      My order
                     </button>
-                  ) : null}
-                </div>
-              </div>
-              <p className="bw-muted">
-                {seedingMode === "manual"
-                  ? "Drag to reorder or use Up and Down. Seed 1 meets the lowest seed."
-                  : "This shuffled order is the one that will be used. Reshuffle until you like it."}
-              </p>
-              <div className="bw-seed-list">
-                {(seedingMode === "manual" ? entrants : previewSeededEntrants).map((entrant, index, list) => (
-                  <div
-                    className="bw-seed-item"
-                    draggable={seedingMode === "manual"}
-                    onDragStart={(e) => e.dataTransfer.setData("application/x-seed", String(index))}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = e.dataTransfer.getData("application/x-seed");
-                      if (seedingMode === "manual" && from && Number(from) < entrants.length)
-                        updateEntrants(moveContenders(entrants, Number(from), index));
-                    }}
-                    key={`${contenderName(entrant)}-${index}`}
-                  >
-                    <strong>#{index + 1}</strong>
-                    <span>{contenderName(entrant)}</span>
-                    {seedingMode === "manual" ? (
-                      <div className="bw-seed-actions">
-                        <button
-                          disabled={index === 0}
-                          onClick={() => updateEntrants(moveContenders(entrants, index, Math.max(0, index - 1)))}
-                          type="button"
-                        >
-                          Up
-                        </button>
-                        <button
-                          disabled={index === list.length - 1}
-                          onClick={() =>
-                            updateEntrants(moveContenders(entrants, index, Math.min(entrants.length - 1, index + 1)))
-                          }
-                          type="button"
-                        >
-                          Down
-                        </button>
-                      </div>
+                    <button
+                      className={seedingMode === "random" ? "bw-time-btn sel" : "bw-time-btn"}
+                      onClick={() => handleSeedingModeChange("random")}
+                      type="button"
+                    >
+                      Random
+                    </button>
+                    {seedingMode === "random" ? (
+                      <button className="bw-time-btn" onClick={reshufflePreview} type="button">
+                        Reshuffle
+                      </button>
                     ) : null}
                   </div>
-                ))}
+                </div>
+                <p className="bw-muted">
+                  {seedingMode === "manual"
+                    ? "Drag to reorder or use Up and Down. Seed 1 meets the lowest seed."
+                    : "This shuffled order is the one that will be used. Reshuffle until you like it."}
+                </p>
+                <div className="bw-seed-list">
+                  {(seedingMode === "manual" ? entrants : previewSeededEntrants).map(
+                    (entrant, index, list) => (
+                      <div
+                        className="bw-seed-item"
+                        draggable={seedingMode === "manual"}
+                        onDragStart={(e) => e.dataTransfer.setData("application/x-seed", String(index))}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const from = e.dataTransfer.getData("application/x-seed");
+                          if (seedingMode === "manual" && from && Number(from) < entrants.length)
+                            updateEntrants(moveContenders(entrants, Number(from), index));
+                        }}
+                        key={`${contenderName(entrant)}-${index}`}
+                      >
+                        <strong>#{index + 1}</strong>
+                        <span>{contenderName(entrant)}</span>
+                        {seedingMode === "manual" ? (
+                          <div className="bw-seed-actions">
+                            <button
+                              disabled={index === 0}
+                              onClick={() =>
+                                updateEntrants(moveContenders(entrants, index, Math.max(0, index - 1)))
+                              }
+                              type="button"
+                            >
+                              Up
+                            </button>
+                            <button
+                              disabled={index === list.length - 1}
+                              onClick={() =>
+                                updateEntrants(
+                                  moveContenders(entrants, index, Math.min(entrants.length - 1, index + 1)),
+                                )
+                              }
+                              type="button"
+                            >
+                              Down
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ),
+                  )}
+                </div>
               </div>
-            </div>
-          ) : null}
-        </>
+            </Pane>
+          )}
+        </AdminTabs>
       ) : null}
 
       {step === 2 ? (
@@ -1036,8 +1091,8 @@ export function CreateBracketForm({
               onChange={(event) => handleRosterTextChange(event.target.value)}
             />
             <small>
-              {rosterMembers.length} player{rosterMembers.length === 1 ? "" : "s"}. Each person picks their name on
-              /voting. You can add more players later from the tournament&apos;s Players page.
+              {rosterMembers.length} player{rosterMembers.length === 1 ? "" : "s"}. Each person picks their
+              name on /voting. You can add more players later from the tournament&apos;s Players page.
             </small>
           </label>
         </div>
@@ -1065,7 +1120,9 @@ export function CreateBracketForm({
                 {entrants.length}
                 {entrantsWithImages.length ? ` (${entrantsWithImages.length} with photos)` : ""} ·{" "}
                 {seedingMode === "manual" ? "your order" : "random order"}
-                {directQualifierNames.length ? ` · ${directQualifierNames.length} straight into the main bracket` : ""}
+                {directQualifierNames.length
+                  ? ` · ${directQualifierNames.length} straight into the main bracket`
+                  : ""}
               </dd>
             </div>
             <div>
@@ -1076,8 +1133,8 @@ export function CreateBracketForm({
           {isPreviewLoading ? <p className="bw-muted">Working out the first round...</p> : null}
           {previewError ? <p className="bw-error-text">{previewError}</p> : null}
           {previewSnapshot?.rounds[0] ? (
-            <div className="bw-review-matchups">
-              <span className="bw-card-label">{previewSnapshot.rounds[0].label}</span>
+            <details className="bw-review-matchups bw-fold">
+              <summary>{previewSnapshot.rounds[0].label} · Preview matchups</summary>
               <ul>
                 {previewSnapshot.rounds[0].matchups
                   // Both sides empty: an unused slot in a bracket that isn't a power of two.
@@ -1094,7 +1151,7 @@ export function CreateBracketForm({
                     ),
                   )}
               </ul>
-            </div>
+            </details>
           ) : null}
           {previewSnapshot && (
             <details className="bw-preview">
@@ -1138,14 +1195,19 @@ export function CreateBracketForm({
       {error ? <p className="bw-error-text">{error}</p> : null}
       {step < 3 && stepProblems[step] ? <p className="bw-muted">{stepProblems[step]}</p> : null}
 
-      <div className="bw-btn-row">
+      <div className={"bw-btn-row" + (step < 3 ? " bw-wizard-actions" : "")}>
         {step > 0 ? (
           <button className="bw-btn bw-btn-outline" onClick={() => goToStep(step - 1)} type="button">
             Back
           </button>
         ) : null}
         {step < 3 ? (
-          <button className="bw-btn bw-btn-lime" disabled={Boolean(stepProblems[step])} onClick={goNext} type="button">
+          <button
+            className="bw-btn bw-btn-lime"
+            disabled={Boolean(stepProblems[step])}
+            onClick={goNext}
+            type="button"
+          >
             Next: {CREATE_STEPS[step + 1]}
           </button>
         ) : (

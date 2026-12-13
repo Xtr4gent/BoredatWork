@@ -3335,3 +3335,101 @@ html[data-theme=light] :is(.bw-vote-app,.bw-admin-app) {
 html[data-theme=light] :is(body,.bw-admin-nav,.bw-public-nav,.live-strip,.lp-ticker,.bw-nav-tabs){background:var(--bg);color:var(--text)}
 html[data-theme=light] :is(.panel,.bw-card,.bw-tag-muted,.bw-nav-tab.active,.bw-sidebar-link.active,.bw-vote-card){background:var(--paper);color:var(--text)}
 html[data-theme=light] :is(.bw-btn-lime,.primary-button,.bw-nav-avatar){background:var(--accent);color:var(--text-invert)}
+
+/* Host workspace: keep navigation and actions close to the active panel. */
+.bw-admin-app .bw-admin-content {padding:24px clamp(16px,3vw,36px) 84px; margin-inline:auto; width:100%; max-width:1080px}
+.bw-admin-app .bw-panel-title {font-size:clamp(26px,3.5vw,36px)}
+.bw-admin-app .bw-panel-sub {margin-bottom:16px; line-height:1.45}
+.bw-admin-app .bw-card {padding:18px; margin-bottom:12px}
+.bw-admin-app .bw-stack {gap:12px}
+.bw-admin-app .bw-stack .bw-stack {width:100%; padding-bottom:0}
+.bw-admin-app .bw-record {padding:11px 0; font-size:14px}
+.bw-admin-app .bw-command {margin-block:12px 18px}
+.bw-admin-app .bw-command h2 {margin:4px 0 12px; font-size:22px}
+.bw-admin-app .bw-command .bw-btn {padding:10px 13px}
+.bw-admin-app .bw-tag-row {flex-wrap:wrap}
+.bw-admin-app .bw-stat-card {padding:14px}
+.bw-admin-app .bw-stat-val {font-size:clamp(21px,2.5vw,32px)}
+.bw-admin-app .bw-stats-row {gap:8px; margin-bottom:12px}
+.bw-admin-app .bw-tournament-row {padding:14px 18px}
+.bw-admin-app .bw-fold > summary {cursor:pointer; padding:12px 0; font-size:14px; font-weight:600; color:var(--bw-lime)}
+.bw-admin-app .bw-account > summary {color:var(--bw-muted)}
+.bw-admin-app .bw-fold[open] > summary {margin-bottom:8px}
+.bw-views,.bw-views [role=tabpanel] {min-width:0}
+.bw-subnav {display:flex; flex-wrap:wrap; align-items:stretch; gap:4px; padding:4px; background:var(--bw-bg2); border:1px solid var(--bw-border); border-radius:13px; margin-bottom:12px}
+.bw-subnav > :is(a,button) {flex:1 1 auto; display:flex; align-items:center; justify-content:center; gap:7px; color:var(--bw-muted); background:transparent; border:none; padding:9px 12px; min-height:40px; text-align:center; font:600 14px var(--font-body); cursor:pointer; border-radius:9px; text-decoration:none}
+.bw-subnav > :is(a,button):hover {background:var(--bw-card2); color:var(--bw-white)}
+.bw-subnav > :is([aria-selected=true],[aria-current=page]) {background:var(--bw-card2); color:var(--bw-lime); box-shadow:inset 0 -2px var(--bw-lime)}
+.bw-subnav button span {font-size:12px; background:var(--bw-border); border-radius:20px; min-width:22px; padding:2px 6px; font-variant-numeric:tabular-nums}
+.bw-tools-nav {margin:0}
+.bw-list-controls,.bw-list-controls form,.bw-pages {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.bw-list-controls {margin:10px 0 14px; font-size:13px; font-variant-numeric:tabular-nums}
+.bw-list-controls > span {color:var(--bw-muted)}
+.bw-list-controls > :is(input,select,form) {flex:1 1 195px; max-width:420px; margin-right:auto; min-width:0}
+.bw-list-controls form input {flex:1 1 110px; min-width:0}
+.bw-list-controls :is(input,select),.bw-pages :is(a,button) {color:var(--bw-white); background:var(--bw-bg2); border:1px solid var(--bw-border); border-radius:9px; min-height:40px; padding:8px 12px; font:500 15px var(--font-body)}
+.bw-pages {margin-left:auto; flex-wrap:nowrap}
+.bw-pages :is(button,a) {font-size:22px; line-height:1; text-align:center; text-decoration:none; min-width:40px; cursor:pointer}
+.bw-pages button:disabled {opacity:.4; cursor:default}
+.bw-pages :is(button:enabled,a):hover {color:var(--bw-lime); background:var(--bw-card2)}
+.bw-admin-app .bw-pages select {width:auto; font-size:14px; padding:7px}
+.bw-admin-app .bw-wizard-actions {position:sticky; bottom:0; z-index:3; background:var(--bw-bg); border-top:1px solid var(--bw-border); padding:10px 52px 10px 0}
+.bw-admin-app .bw-seed-list {max-height:45vh; overflow-y:auto; padding:4px}
+.bw-admin-app :is(input,select,button,summary,a,textarea) {scroll-margin-block:115px}
+@media(max-width:850px) {
+ .bw-admin-app .bw-admin-content {padding:14px 12px 80px}
+ .bw-admin-app .bw-admin-nav {position:static; padding:8px 12px; gap:6px}
+ .bw-admin-app .bw-sidebar {position:sticky; top:0; z-index:9; background:var(--bw-bg); padding:6px 10px; overflow:visible}
+ .bw-admin-app .bw-sidebar-link {font-size:13px; padding:7px; gap:4px; min-height:40px}
+ .bw-admin-app .bw-sidebar-tournament {padding:0 4px 4px; margin:0; gap:6px}
+ .bw-admin-app .bw-sidebar-tournament-title {font-size:15px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+ .bw-admin-app .bw-card {padding:14px}
+ .bw-admin-app .bw-subnav > :is(a,button) {padding:8px; font-size:13px; min-height:42px}
+ .bw-admin-app .bw-card-header-row {flex-wrap:wrap; gap:8px}
+ .bw-admin-app .bw-tournament-row {padding:12px; gap:10px}
+ .bw-admin-app .bw-save {padding:10px 54px 10px 10px; font-size:12px; bottom:4px}
+ .bw-admin-app .bw-btn-row {flex-wrap:wrap}
+ .bw-admin-app .bw-watch-row:not(.bw-watch-head) {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .bw-admin-app .bw-watch-head {display:none}
+ .bw-admin-app .bw-watch-row [role=cell]:nth-child(4)::after {content:" votes"}
+}
+@media(max-width:550px) {
+ .bw-admin-app .bw-nav-badge,.bw-admin-app .bw-sidebar-live-dot {display:none}
+ .bw-admin-app .bw-subnav:has(> :nth-child(4)) > * {flex:1 1 45%}
+ .bw-admin-app .bw-tools-nav > a {flex-basis:29% !important}
+ .bw-admin-app .bw-steps {display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:10px}
+ .bw-admin-app .bw-step {width:100%; min-height:42px}
+ .bw-admin-app .bw-command .bw-tools {display:grid; grid-template-columns:1fr 1fr; gap:5px}
+ .bw-admin-app .bw-command .bw-btn {padding:9px; white-space:normal; text-align:center; min-height:40px}
+ .bw-admin-app .bw-list-controls > :is(input,select,form) {flex-basis:100%; font-size:16px}
+ .bw-admin-app .bw-list-controls form input {font-size:16px}
+ .bw-admin-app .bw-person {padding-block:6px; border-bottom:1px solid var(--bw-border)}
+ .bw-admin-app .bw-stat-card {padding:10px}
+ .bw-admin-app .bw-btn-row .bw-btn {padding:10px 12px}
+ .bw-admin-app .bw-sidebar-link {font-size:12px; padding:6px 3px}
+ .bw-admin-app .bw-availability-list,.bw-admin-app .bw-roster-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bw-admin-app :is(.bw-availability-btn,.bw-roster-chip) {flex-wrap:wrap; padding:9px; gap:5px}
+ .bw-admin-app .bw-chip-status {margin-left:0}
+}
+.bw-admin-app .bw-chip-name {white-space:normal; overflow-wrap:anywhere; text-align:left}
+.bw-admin-app .bw-views :is(button,a) {scroll-margin-block:140px}
+.bw-admin-app .bw-stack .bw-person {scroll-margin-block:125px}
+@media(max-width:550px) {
+ .bw-admin-app .bw-desk-heading > a {display:none}
+ .bw-admin-app .bw-command .bw-btn {font-size:12px; padding-inline:6px}
+ .bw-admin-app .bw-chip-avatar {display:none}
+ .bw-admin-app .bw-roster-chip,.bw-admin-app .bw-availability-btn {min-height:44px}
+ .bw-admin-app .bw-person {display:grid; grid-template-columns:1fr 1fr}
+ .bw-admin-app .bw-person input:not([type=checkbox]) {padding:9px}
+ .bw-admin-app .bw-player-link .bw-link-stack>div {padding:10px}
+}
+@media(max-width:850px) {
+ body:has(.bw-admin-nav) .bw-preferences {position:absolute; bottom:auto; top:6px; right:8px; display:flex; flex-direction:column-reverse; align-items:end}
+ body:has(.bw-admin-nav) .bw-preferences>button {width:40px; height:40px}
+ .bw-admin-app .bw-admin-nav .bw-btn-row {margin-right:44px}
+ .bw-admin-app .bw-admin-nav .bw-btn {padding:9px 7px}
+ .bw-admin-app .bw-admin-nav {z-index:10}
+ .bw-admin-app .bw-wizard-actions,.bw-admin-app .bw-save {padding-right:10px}
+}
+.bw-admin-app .bw-person label {display:flex; align-items:center; gap:8px; min-height:40px; cursor:pointer}
+.bw-admin-app .bw-person input[type=checkbox] {width:18px; height:18px; margin:0}

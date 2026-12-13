@@ -1,4 +1,5 @@
 "use client";
+import { AdminTabs, Pane, AdminList } from "./AdminViews";
 import { useState } from "react";
 import type { Office, Rules } from "@/lib/workquiz/office";
 export function RuleFields({ rules, change }: { rules: Rules; change: (r: Rules) => void }) {
@@ -87,6 +88,7 @@ export function OfficeControls({
   const [o, set] = useState(initial),
     [message, msg] = useState(""),
     [busy, lock] = useState(false);
+  const [saved, remember] = useState(initial);
   const [bulk, write] = useState(""),
     [group, setGroup] = useState("");
   function update(index: number, field: Partial<Office["directory"][number]>) {
@@ -102,7 +104,9 @@ export function OfficeControls({
         body: JSON.stringify(o),
       });
       if (!res.ok) return msg((await res.json()).error || "Reload and try again.");
-      set({ ...o, revision: o.revision + 1 });
+      const next = { ...o, revision: o.revision + 1 };
+      remember(next);
+      set((current) => (current === o ? next : { ...current, revision: next.revision }));
       msg("Saved. New games will use these defaults.");
     } catch {
       msg("Could not save. Check your connection and retry.");
@@ -112,152 +116,167 @@ export function OfficeControls({
   }
   return (
     <div className="bw-stack">
-      <section className="bw-card" id="directory">
-        <h2>Player directory</h2>
-        <p className="bw-muted">
-          Groups and away settings apply to new games. Manage today’s attendance in Players.
-        </p>
-        <div className="bw-rule-fields">
-          <label>
-            Names, one per line
-            <textarea rows={3} value={bulk} onChange={(e) => write(e.target.value)} />
-          </label>
-          <label>
-            Group
-            <input placeholder="Optional" value={group} onChange={(e) => setGroup(e.target.value)} />
-          </label>
-          <button
-            className="bw-btn bw-btn-outline"
-            disabled={!bulk.trim()}
-            onClick={() => {
-              const names = bulk
-                .split("\n")
-                .map((n) => n.trim())
-                .filter(Boolean);
-              set({
-                ...o,
-                directory: [
-                  ...o.directory,
-                  ...names.map((name) => ({ name, group: group.trim(), away: false })),
-                ],
-              });
-              write("");
-            }}
-          >
-            Add to list
-          </button>
-        </div>
-        {o.directory.map((p, i) => (
-          <div className="bw-person" key={i}>
-            <input
-              aria-label={"Name " + (i + 1)}
-              value={p.name}
-              onChange={(e) => update(i, { name: e.target.value })}
-            />
-            <input
-              aria-label={"Group " + (i + 1)}
-              value={p.group}
-              onChange={(e) => update(i, { group: e.target.value })}
-              placeholder="Group"
-            />
+      <AdminTabs label="Office settings">
+        <Pane value="directory" label="Directory" count={o.directory.length}>
+          <section className="bw-card" id="directory">
+            <h2>Player directory</h2>
+            <p className="bw-muted">Defaults for new games. Use Players → Attendance for today.</p>
+            <details className="bw-fold" open={!o.directory.length || !!bulk}>
+              <summary>Add names or a group</summary>
+              <div className="bw-rule-fields">
+                <label>
+                  Names, one per line
+                  <textarea rows={3} value={bulk} onChange={(e) => write(e.target.value)} />
+                </label>
+                <label>
+                  Group
+                  <input placeholder="Optional" value={group} onChange={(e) => setGroup(e.target.value)} />
+                </label>
+                <button
+                  className="bw-btn bw-btn-outline"
+                  disabled={!bulk.trim()}
+                  onClick={() => {
+                    const names = bulk
+                      .split("\n")
+                      .map((n) => n.trim())
+                      .filter(Boolean);
+                    set({
+                      ...o,
+                      directory: [
+                        ...o.directory,
+                        ...names.map((name) => ({ name, group: group.trim(), away: false })),
+                      ],
+                    });
+                    write("");
+                  }}
+                >
+                  Add to list
+                </button>
+              </div>
+            </details>
+            <AdminList label="directory" jump={o.directory.map((p) => p.name)} size={3}>
+              {o.directory.map((p, i) => (
+                <div className="bw-person" key={i}>
+                  <input
+                    aria-label={"Name " + (i + 1)}
+                    value={p.name}
+                    onChange={(e) => update(i, { name: e.target.value })}
+                  />
+                  <input
+                    aria-label={"Group " + (i + 1)}
+                    value={p.group}
+                    onChange={(e) => update(i, { group: e.target.value })}
+                    placeholder="Group"
+                  />
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={p.away}
+                      onChange={(e) => update(i, { away: e.target.checked })}
+                    />{" "}
+                    Away
+                  </label>
+                  <button
+                    className="bw-btn bw-btn-outline"
+                    onClick={() => set({ ...o, directory: o.directory.filter((_, j) => i !== j) })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </AdminList>
+          </section>
+        </Pane>
+        <Pane value="rules" label="Game defaults">
+          <section className="bw-card">
+            <h2>Game defaults</h2>
             <label>
-              <input
-                type="checkbox"
-                checked={p.away}
-                onChange={(e) => update(i, { away: e.target.checked })}
-              />{" "}
-              Away
+              Office name on the homepage and TV
+              <input maxLength={50} value={o.name} onChange={(e) => set({ ...o, name: e.target.value })} />
             </label>
-            <button
-              className="bw-btn bw-btn-outline"
-              onClick={() => set({ ...o, directory: o.directory.filter((_, j) => i !== j) })}
-            >
-              Remove
-            </button>
-          </div>
-        ))}
-      </section>
-      <section className="bw-card">
-        <h2>Game defaults</h2>
-        <label>
-          Office name on the homepage and TV
-          <input maxLength={50} value={o.name} onChange={(e) => set({ ...o, name: e.target.value })} />
-        </label>
-        <RuleFields rules={o.rules} change={(rules) => set({ ...o, rules })} />
-      </section>
-      <section className="bw-card">
-        <h2>Cost monitor</h2>
-        <p>
-          {used} of {Math.min(ceiling, o.photoLimit)} paid photo attempts today ·{" "}
-          {(bytes / 1048576).toFixed(2)} MB in games and recovery copies
-        </p>
-        <p className="bw-muted">
-          Set retries to zero for free searches only. Deployment maximum of {ceiling} per Toronto day.
-        </p>
-        <div className="bw-rule-fields">
-          <label>
-            Daily retry limit
-            <input
-              type="number"
-              min={0}
-              max={ceiling}
-              value={o.photoLimit}
-              onChange={(e) => set({ ...o, photoLimit: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            Monthly target · US$
-            <input
-              type="number"
-              min={0}
-              step=".01"
-              value={o.budget}
-              onChange={(e) => set({ ...o, budget: Number(e.target.value) })}
-            />
-          </label>
-          <label>
-            Usage month
-            <input
-              type="month"
-              value={o.usageMonth}
-              onChange={(e) => set({ ...o, usageMonth: e.target.value })}
-            />
-          </label>
-          <label>
-            Railway usage · US$
-            <input
-              type="number"
-              min={0}
-              step=".01"
-              value={o.usage}
-              onChange={(e) => set({ ...o, usage: Number(e.target.value) })}
-            />
-          </label>
-        </div>
-        <p className="bw-muted">
-          Enter the project total from{" "}
-          <a href="https://railway.com/workspace/usage" target="_blank" rel="noreferrer">
-            Railway usage ↗
-          </a>
-          . No billing connection required.
-        </p>
-        {o.usageMonth && (
-          <>
-            <progress value={o.usage} max={o.budget || 1} />
-            <p role="status">
-              {o.usage >= o.budget
-                ? "Target reached"
-                : "US$" + (o.budget - o.usage).toFixed(2) + " remaining"}{" "}
-              · {o.usageMonth}
+            <RuleFields rules={o.rules} change={(rules) => set({ ...o, rules })} />
+          </section>
+        </Pane>
+        <Pane value="cost" label="Costs">
+          <section className="bw-card">
+            <h2>Cost monitor</h2>
+            <p>
+              {used} of {Math.min(ceiling, o.photoLimit)} paid photo attempts today ·{" "}
+              {(bytes / 1048576).toFixed(2)} MB in games and recovery copies
             </p>
-          </>
-        )}
-      </section>
+            <p className="bw-muted">
+              Set retries to zero for free searches only. Deployment maximum of {ceiling} per Toronto day.
+            </p>
+            <div className="bw-rule-fields">
+              <label>
+                Daily retry limit
+                <input
+                  type="number"
+                  min={0}
+                  max={ceiling}
+                  value={o.photoLimit}
+                  onChange={(e) => set({ ...o, photoLimit: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Monthly target · US$
+                <input
+                  type="number"
+                  min={0}
+                  step=".01"
+                  value={o.budget}
+                  onChange={(e) => set({ ...o, budget: Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                Usage month
+                <input
+                  type="month"
+                  value={o.usageMonth}
+                  onChange={(e) => set({ ...o, usageMonth: e.target.value })}
+                />
+              </label>
+              <label>
+                Railway usage · US$
+                <input
+                  type="number"
+                  min={0}
+                  step=".01"
+                  value={o.usage}
+                  onChange={(e) => set({ ...o, usage: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <p className="bw-muted">
+              Enter the project total from{" "}
+              <a href="https://railway.com/workspace/usage" target="_blank" rel="noreferrer">
+                Railway usage ↗
+              </a>
+              . No billing connection required.
+            </p>
+            {o.usageMonth && (
+              <>
+                <progress value={o.usage} max={o.budget || 1} />
+                <p role="status">
+                  {o.usage >= o.budget
+                    ? "Target reached"
+                    : "US$" + (o.budget - o.usage).toFixed(2) + " remaining"}{" "}
+                  · {o.usageMonth}
+                </p>
+              </>
+            )}
+          </section>
+        </Pane>
+      </AdminTabs>
       <div className="bw-save">
         <button className="bw-btn bw-btn-lime" onClick={save} disabled={busy}>
           {busy ? "Saving…" : "Save office settings"}
         </button>
-        <span role="status">{message || "Save directory, game defaults and limits"}</span>
+        <span role="status">
+          {o !== saved && (!message || message.startsWith("Saved."))
+            ? "Unsaved changes"
+            : message || "Applies to all three tabs"}
+        </span>
       </div>
     </div>
   );
