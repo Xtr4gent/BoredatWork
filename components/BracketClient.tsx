@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminList, AdminTabs, Pane } from "./AdminViews";
 import {PlayerTools} from "./PlayerTools";
 import {Reminder} from "./OfficeControls";
 import Link from "next/link";
@@ -1561,10 +1562,16 @@ export function BracketClient(props: BracketClientProps) {
         <div>
           <div className="bw-panel-title danger">Tie Breaker Needed</div>
           <p className="bw-panel-sub">
-            Ask your outside person, then choose who should advance. Public voting stays locked until this is resolved.
+            Ask your outside person, then choose who should advance. Public voting stays locked until this is
+            resolved.
           </p>
         </div>
-        <div className="bw-tie-list">
+        <AdminList
+          className="bw-tie-list"
+          label="ties"
+          terms={tieBreakerMatchups.map((m) => matchupTitle(m as BracketSnapshotMatchup))}
+          size={2}
+        >
           {tieBreakerMatchups.map((matchup) => {
             const adminMatchup = matchup as BracketSnapshotMatchup;
             return (
@@ -1592,7 +1599,7 @@ export function BracketClient(props: BracketClientProps) {
               </div>
             );
           })}
-        </div>
+        </AdminList>
       </section>
     );
   }
@@ -1612,125 +1619,165 @@ export function BracketClient(props: BracketClientProps) {
         <section className="bw-section-panel active">
           <div className="bw-panel-title">Vote Watch</div>
           <p className="bw-panel-sub">
-            Who picked which name from which browser. Flags are hints, not proof: identical work PCs on the office
-            network can look alike.
+            Who picked which name from which browser. Flags are hints, not proof: identical work PCs on the
+            office network can look alike.
           </p>
-
-          <div className="bw-card">
-            <div className="bw-card-header-row">
-              <div className="bw-card-title">Flags</div>
-              <div className="bw-tag-row">
-                <span className={flags.length ? "bw-tag bw-tag-coral" : "bw-tag bw-tag-muted"}>
-                  {flags.length ? `${flags.length} to review` : "Nothing suspicious"}
-                </span>
-              </div>
-            </div>
-            {flags.length ? (
-              <div className="bw-watch-list">
-                {flags.map((flag) => (
-                  <div className="bw-watch-flag" key={flag.id}>
-                    <span className={voteWatchSeverityTag[flag.severity]}>{flag.severity}</span>
-                    <div>
-                      <div className="bw-watch-flag-title">{flag.title}</div>
-                      <p className="bw-muted">{flag.detail}</p>
-                    </div>
+          <AdminTabs label="Vote Watch" key="watch">
+            <Pane value="flags" label="Flags" count={flags.length}>
+              {" "}
+              <div className="bw-card">
+                <div className="bw-card-header-row">
+                  <div className="bw-card-title">Flags</div>
+                  <div className="bw-tag-row">
+                    <span className={flags.length ? "bw-tag bw-tag-coral" : "bw-tag bw-tag-muted"}>
+                      {flags.length ? `${flags.length} to review` : "Nothing suspicious"}
+                    </span>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <p className="bw-muted">
-                No one has used two names from one browser or device, and no takeovers were tried.
-              </p>
-            )}
-          </div>
-
-          <div className="bw-card">
-            <div className="bw-card-title">Names and devices</div>
-            <p className="bw-muted">
-              Labels like &ldquo;Browser A3F9C21B04&rdquo; never change, so you can match them across flags. Open a
-              person in Players to free their name when someone switches phones or computers and gets told their name is
-              taken.
-            </p>
-            <div className="bw-watch-table" role="table">
-              <div className="bw-watch-row bw-watch-head" role="row">
-                <span role="columnheader">Name</span>
-                <span role="columnheader">Browser</span>
-                <span role="columnheader">Network</span>
-                <span role="columnheader">Votes</span>
-                <span role="columnheader" />
-              </div>
-              {(watch?.members ?? []).map((member) => (
-                <div className="bw-watch-row" key={member.rosterMemberId} role="row">
-                  <span role="cell">
-                    <strong>{member.name}</strong>
-                    {member.browsersUsed > 1 ? (
-                      member.browsersLookLikeOnePc ? (
-                        <span
-                          className="bw-tag bw-tag-muted"
-                          title="Same device details, network and browser each time: usually a cleared cookie on one PC."
-                        >
-                          New browser, same PC
-                        </span>
-                      ) : (
-                        <span
-                          className="bw-tag bw-tag-gold"
-                          title="Used from browsers with different device details or networks. Check the flags and activity below."
-                        >
-                          {member.browsersUsed} browsers
-                        </span>
-                      )
-                    ) : null}
-                  </span>
-                  <span role="cell">
-                    {member.registered
-                      ? member.browserLabel
-                      : member.browserLabel
-                        ? `Not registered (last: ${member.browserLabel})`
-                        : "Not registered"}
-                    {member.agent ? <small className="bw-muted"> {member.agent}</small> : null}
-                  </span>
-                  <span role="cell">{member.networkLabel ?? "-"}</span>
-                  <span role="cell">{member.votesCast}</span>
-                  <span role="cell">
-                    <button
-                      className="bw-btn bw-btn-outline"
-                      onClick={() => {
-                        setInspectedRosterMemberId(member.rosterMemberId);
-                        setAdminSection("roster");
-                      }}
-                      type="button"
-                    >
-                      Open in Players
-                    </button>
-                  </span>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="bw-card">
-            <div className="bw-card-title">Recent activity</div>
-            {watch?.recentEvents.length ? (
-              <div className="bw-watch-list">
-                {watch.recentEvents.map((event) => (
-                  <div className="bw-watch-event" key={event.id}>
-                    <span className="bw-watch-event-time">{formatEasternDateTime(event.at)}</span>
-                    <span>
-                      <strong>{voterEventLabel[event.type]}</strong>
-                      {event.rosterMemberName ? ` · ${event.rosterMemberName}` : ""}
-                      {event.type === "switch_blocked" && event.note ? ` (registered as ${event.note})` : ""}
-                      {event.type !== "switch_blocked" && event.note ? ` · ${event.note}` : ""}
-                    </span>
-                    <span className="bw-muted">
-                      {[event.browserLabel, event.agent, event.networkLabel].filter(Boolean).join(" · ")}
-                    </span>
-                  </div>
-                ))}
+                {flags.length ? (
+                  <AdminList
+                    className="bw-watch-list"
+                    label="flags"
+                    terms={flags.map((f) => f.title + " " + f.detail)}
+                    size={4}
+                  >
+                    {flags.map((flag) => (
+                      <div className="bw-watch-flag" key={flag.id}>
+                        <span className={voteWatchSeverityTag[flag.severity]}>{flag.severity}</span>
+                        <div>
+                          <div className="bw-watch-flag-title">{flag.title}</div>
+                          <p className="bw-muted">{flag.detail}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </AdminList>
+                ) : (
+                  <p className="bw-muted">
+                    No one has used two names from one browser or device, and no takeovers were tried.
+                  </p>
+                )}
               </div>
-            ) : (
-              <p className="bw-muted">Nothing logged yet. Activity starts recording from this update onwards.</p>
-            )}
-          </div>
+            </Pane>
+            <Pane value="devices" label="Devices" count={watch?.members.length}>
+              {" "}
+              <div className="bw-card">
+                <div className="bw-card-title">Names and devices</div>
+                <p className="bw-muted">
+                  Labels like &ldquo;Browser A3F9C21B04&rdquo; never change, so you can match them across
+                  flags. Open a person in Players to free their name when someone switches phones or computers
+                  and gets told their name is taken.
+                </p>
+                <AdminList
+                  label="devices"
+                  size={4}
+                  terms={watch?.members.map((m) =>
+                    [m.name, m.agent, m.browserLabel, m.networkLabel].join(" "),
+                  )}
+                  className="bw-watch-table"
+                  header={
+                    <div className="bw-watch-row bw-watch-head" role="row">
+                      <span role="columnheader">Name</span>
+                      <span role="columnheader">Browser</span>
+                      <span role="columnheader">Network</span>
+                      <span role="columnheader">Votes</span>
+                      <span role="columnheader" />
+                    </div>
+                  }
+                >
+                  {(watch?.members ?? []).map((member) => (
+                    <div className="bw-watch-row" key={member.rosterMemberId} role="row">
+                      <span role="cell">
+                        <strong>{member.name}</strong>
+                        {member.browsersUsed > 1 ? (
+                          member.browsersLookLikeOnePc ? (
+                            <span
+                              className="bw-tag bw-tag-muted"
+                              title="Same device details, network and browser each time: usually a cleared cookie on one PC."
+                            >
+                              New browser, same PC
+                            </span>
+                          ) : (
+                            <span
+                              className="bw-tag bw-tag-gold"
+                              title="Used from browsers with different device details or networks. Check the Flags and Activity tabs."
+                            >
+                              {member.browsersUsed} browsers
+                            </span>
+                          )
+                        ) : null}
+                      </span>
+                      <span role="cell">
+                        {member.registered
+                          ? member.browserLabel
+                          : member.browserLabel
+                            ? `Not registered (last: ${member.browserLabel})`
+                            : "Not registered"}
+                        {member.agent ? <small className="bw-muted"> {member.agent}</small> : null}
+                      </span>
+                      <span role="cell">{member.networkLabel ?? "-"}</span>
+                      <span role="cell">{member.votesCast}</span>
+                      <span role="cell">
+                        <button
+                          className="bw-btn bw-btn-outline"
+                          onClick={() => {
+                            setInspectedRosterMemberId(member.rosterMemberId);
+                            setAdminSection("roster");
+                          }}
+                          type="button"
+                        >
+                          Open in Players
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </AdminList>
+              </div>
+            </Pane>
+            <Pane value="events" label="Activity" count={watch?.recentEvents.length}>
+              {" "}
+              <div className="bw-card">
+                <div className="bw-card-title">Recent activity</div>
+                {watch?.recentEvents.length ? (
+                  <AdminList
+                    className="bw-watch-list"
+                    label="events"
+                    terms={watch.recentEvents.map((e) =>
+                      [
+                        e.rosterMemberName,
+                        voterEventLabel[e.type],
+                        e.note,
+                        e.agent,
+                        e.browserLabel,
+                        e.networkLabel,
+                      ].join(" "),
+                    )}
+                    size={6}
+                  >
+                    {watch.recentEvents.map((event) => (
+                      <div className="bw-watch-event" key={event.id}>
+                        <span className="bw-watch-event-time">{formatEasternDateTime(event.at)}</span>
+                        <span>
+                          <strong>{voterEventLabel[event.type]}</strong>
+                          {event.rosterMemberName ? ` · ${event.rosterMemberName}` : ""}
+                          {event.type === "switch_blocked" && event.note
+                            ? ` (registered as ${event.note})`
+                            : ""}
+                          {event.type !== "switch_blocked" && event.note ? ` · ${event.note}` : ""}
+                        </span>
+                        <span className="bw-muted">
+                          {[event.browserLabel, event.agent, event.networkLabel].filter(Boolean).join(" · ")}
+                        </span>
+                      </div>
+                    ))}
+                  </AdminList>
+                ) : (
+                  <p className="bw-muted">
+                    Nothing logged yet. Activity starts recording from this update onwards.
+                  </p>
+                )}
+              </div>
+            </Pane>
+          </AdminTabs>
         </section>
       );
     }
@@ -1745,242 +1792,341 @@ export function BracketClient(props: BracketClientProps) {
         <section className="bw-section-panel active">
           <div className="bw-panel-title">Players</div>
           <p className="bw-panel-sub">
-            {currentRound?.label ?? "Current round"} · {snapshot.currentRoundUniqueVoters} of {eligiblePlayers} finished
-            voting. Pick a person to see their name, their votes, and fix problems.
+            {currentRound?.label ?? "Current round"} · {snapshot.currentRoundUniqueVoters} of{" "}
+            {eligiblePlayers} finished voting.
           </p>
-          {adminSnapshot.status === "live" ? (
-            <div className="bw-card">
-              <div className="bw-card-header-row">
-                <div>
-                  <div className="bw-card-title">Who can vote</div>
-                  <p className="bw-muted">
-                    Switch off anyone who isn&apos;t at work so turnout only counts the people who can vote. They stay
-                    switched off until you switch them back on. Votes already cast always count.
-                  </p>
-                </div>
-                <div className="bw-tag-row">
-                  <span className="bw-tag bw-tag-lime">{rosterInspectorStatuses.length - awayCount} can vote</span>
-                  {awayCount ? <span className="bw-tag bw-tag-muted">{awayCount} away</span> : null}
-                </div>
-              </div>
-              <div className="bw-availability-list">
-                {rosterInspectorStatuses.map((member) => (
-                  <button
-                    aria-pressed={!member.away}
-                    className={`bw-availability-btn ${member.away ? "away" : "here"}`}
-                    disabled={adminActionPending}
-                    key={member.rosterMemberId}
-                    onClick={() => void setAvailabilityNow({ rosterMemberId: member.rosterMemberId }, !member.away)}
-                    title={member.away ? `Switch voting back on for ${member.name}` : `Mark ${member.name} away`}
-                    type="button"
-                  >
-                    <span className="bw-availability-dot" aria-hidden="true" />
-                    <span className="bw-chip-name">{member.name}</span>
-                    <span className="bw-chip-status">{member.away ? "Away" : "Can vote"}</span>
-                  </button>
-                ))}
-              </div>
-              {awayCount ? (
-                <div className="bw-btn-row">
-                  <button
-                    className="bw-btn bw-btn-outline"
-                    disabled={adminActionPending}
-                    onClick={() => void setAvailabilityNow("everyone", false)}
-                    type="button"
-                  >
-                    Everyone can vote
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {adminSnapshot.missedVotes ? (
-            <div className="bw-card">
-              <div className="bw-card-title">Who missed a round</div>
-              <p className="bw-muted">
-                For each finished round: the people who could vote and didn&apos;t finish. Anyone marked away when the
-                round closed is left out.
-              </p>
-              {adminSnapshot.missedVotes.length ? (
-                adminSnapshot.missedVotes.map((round) => (
-                  <div className="bw-missed-round" key={round.roundNumber}>
-                    <div className="bw-missed-round-head">
-                      <strong>{round.roundLabel}</strong>
-                      <div className="bw-tag-row">
-                        <span className={round.missed.length ? "bw-tag bw-tag-coral" : "bw-tag bw-tag-lime"}>
-                          {round.missed.length ? `${round.missed.length} missed` : "Everyone voted"}
-                        </span>
-                        <span className="bw-tag bw-tag-muted">
-                          {round.couldVote - round.missed.length} of {round.couldVote} finished
-                        </span>
-                        {round.awayCount ? <span className="bw-tag bw-tag-muted">{round.awayCount} away</span> : null}
-                        {round.missed.length ? (
-                          <CopyNamesButton label="Copy names" names={round.missed.map((member) => member.name)} />
-                        ) : null}
-                      </div>
-                    </div>
-                    {round.missed.length ? (
-                      <div className="bw-roster-grid">
-                        {round.missed.map((member) => (
-                          <div className="bw-roster-chip pending" key={member.rosterMemberId}>
-                            <span className="bw-chip-avatar pending-av">{member.name.slice(0, 1).toUpperCase()}</span>
-                            <span className="bw-chip-name">{member.name}</span>
-                            <span className="bw-chip-status waiting">
-                              {member.votesCast === 0 ? "No votes" : `${member.votesCast} of ${member.votesPossible}`}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+          <AdminTabs key="players" label="Player management">
+            <Pane value="votes" label="Votes">
+              <div className="bw-card">
+                <div className="bw-card-header-row">
+                  <div className="bw-card-title">{inspectedRosterMemberId ? inspectedRosterMember?.name : "Who has voted"}</div>
+                  <div className="bw-tag-row">
+                    <span className="bw-tag bw-tag-lime">{snapshot.currentRoundUniqueVoters} voted</span>
+                    <span className="bw-tag bw-tag-coral">{pendingRosterCount} pending</span>
+                    {rosterInspectorStatuses.some((member) => member.away && !member.hasVoted) ? (
+                      <span className="bw-tag bw-tag-muted">
+                        {rosterInspectorStatuses.filter((member) => member.away && !member.hasVoted).length}{" "}
+                        away
+                      </span>
                     ) : null}
-                    {!round.awayRecorded ? (
-                      <p className="bw-muted bw-missed-round-note">
-                        This round closed before away lists were kept, so it uses who is marked away right now.
-                      </p>
+                    {adminCurrentRound?.status === "live" && pendingNames.length ? (
+                      <CopyNamesButton label="Copy who hasn't voted" names={pendingNames} />
                     ) : null}
                   </div>
-                ))
-              ) : (
-                <p className="bw-muted">No round has finished yet.</p>
-              )}
-            </div>
-          ) : null}
+                </div>
 
-          <div className="bw-card">
-            <div className="bw-card-header-row">
-              <div className="bw-card-title">Who has voted</div>
-              <div className="bw-tag-row">
-                <span className="bw-tag bw-tag-lime">{snapshot.currentRoundUniqueVoters} voted</span>
-                <span className="bw-tag bw-tag-coral">{pendingRosterCount} pending</span>
-                {rosterInspectorStatuses.some((member) => member.away && !member.hasVoted) ? (
-                  <span className="bw-tag bw-tag-muted">
-                    {rosterInspectorStatuses.filter((member) => member.away && !member.hasVoted).length} away
-                  </span>
-                ) : null}
-                {adminCurrentRound?.status === "live" && pendingNames.length ? (
-                  <CopyNamesButton label="Copy who hasn't voted" names={pendingNames} />
-                ) : null}
-              </div>
-            </div>
-            <div className="bw-roster-grid">
-              {rosterInspectorStatuses.map((member) => (
-                <button
-                  className={`bw-roster-chip bw-roster-chip-btn ${
-                    member.hasVoted ? "voted" : member.away ? "away" : "pending"
-                  } ${activeInspectedRosterMemberId === member.rosterMemberId ? "selected" : ""}`}
-                  key={member.rosterMemberId}
-                  onClick={() => setInspectedRosterMemberId(member.rosterMemberId)}
-                  type="button"
-                >
-                  <span className={`bw-chip-avatar ${member.hasVoted ? "voted-av" : "pending-av"}`}>
-                    {member.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="bw-chip-name">{member.name}</span>
-                  <span className={`bw-chip-status ${member.hasVoted ? "done" : "waiting"}`}>
-                    {member.hasVoted ? "Voted" : member.away ? "Away" : "Pending"}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {adminSnapshot.status === "live" ? (
-              <div className="bw-roster-add-panel">
-                <div className="bw-card-title">Add players</div>
-                <p className="bw-muted">
-                  Add someone mid-tournament. They can pick their name on /voting and vote in the current round right
-                  away.
-                </p>
-                <label className="bw-field">
-                  <span>Names</span>
-                  <textarea
-                    placeholder={"One name per line"}
-                    rows={3}
-                    value={rosterAddText}
-                    onChange={(event) => setRosterAddText(event.target.value)}
-                  />
-                  <small>Paste one or more names. Existing roster names must stay unique.</small>
-                </label>
-                <div className="bw-btn-row">
-                  <button
-                    className="bw-btn bw-btn-lime"
-                    disabled={rosterAddPending || !rosterAddText.trim()}
-                    onClick={() => void addRosterMembersNow()}
-                    type="button"
+                <div hidden={!!inspectedRosterMemberId}>
+                  <AdminList
+                    className="bw-roster-grid"
+                    label="players"
+                    terms={rosterInspectorStatuses.map(
+                      (m) => m.name + (m.hasVoted ? " voted" : m.away ? " away" : " pending"),
+                    )}
+                    size={8}
                   >
-                    {rosterAddPending ? "Adding..." : "Add players"}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            <div className="bw-roster-inspector-detail">
-              {inspectedRosterMember
-                ? (() => {
-                    const registration = adminSnapshot.voteWatch?.members.find(
-                      (member) => member.rosterMemberId === inspectedRosterMember.rosterMemberId,
-                    );
-                    return (
-                      <div className="bw-watch-flag">
-                        <span className={registration?.registered ? "bw-tag bw-tag-gold" : "bw-tag bw-tag-muted"}>
-                          {registration?.registered ? "Hidden" : "Visible"}
+                    {rosterInspectorStatuses.map((member) => (
+                      <button
+                        className={`bw-roster-chip bw-roster-chip-btn ${
+                          member.hasVoted ? "voted" : member.away ? "away" : "pending"
+                        } ${inspectedRosterMemberId === member.rosterMemberId ? "selected" : ""}`}
+                        key={member.rosterMemberId}
+                        onClick={() => setInspectedRosterMemberId(member.rosterMemberId)}
+                        type="button"
+                      >
+                        <span className={`bw-chip-avatar ${member.hasVoted ? "voted-av" : "pending-av"}`}>
+                          {member.name.slice(0, 1).toUpperCase()}
                         </span>
-                        <div>
-                          <div className="bw-watch-flag-title">
-                            {registration?.registered
-                              ? `${inspectedRosterMember.name} is registered on ${registration.browserLabel ?? "a device"}`
-                              : `${inspectedRosterMember.name} is free to pick`}
-                          </div>
-                          <p className="bw-muted">
-                            {registration?.registered
-                              ? `${registration.agent ? `${registration.agent}. ` : ""}Hidden from everyone else's name list. Free the name to make it visible again, for example when they switch devices.`
-                              : "Shown in everyone's name list on /voting."}
-                          </p>
-                          {registration?.registered ? (
-                            <div className="bw-btn-row">
-                              <button
-                                className="bw-btn bw-btn-outline"
-                                onClick={() =>
-                                  void releaseNameNow(inspectedRosterMember.rosterMemberId, inspectedRosterMember.name)
-                                }
-                                type="button"
-                              >
-                                Free name (make visible)
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })()
-                : null}
-              <div className="bw-card-title">
-                {inspectedRosterMember ? `${inspectedRosterMember.name}'s Votes` : "Select a voter"}
-              </div>
-              {inspectedRosterMember && inspectedRoundVotes.length ? (
-                <div className="bw-roster-vote-list">
-                  {inspectedRoundVotes.map(({ matchup, vote }) => (
-                    <div className="bw-roster-vote-item" key={matchup.id}>
-                      <div className="bw-roster-vote-matchup">{matchupTitle(matchup)}</div>
-                      <div className="bw-roster-vote-choice">
-                        {vote ? `Voted for ${vote.entrantName}` : "No vote yet"}
-                      </div>
-                      {vote && matchup.status === "live" ? (
-                        <button
-                          className="bw-btn bw-btn-outline"
-                          onClick={() =>
-                            clearVote(matchup.id, inspectedRosterMember.rosterMemberId, inspectedRosterMember.name)
-                          }
-                          type="button"
-                        >
-                          Clear vote
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
+                        <span className="bw-chip-name">{member.name}</span>
+                        <span className={`bw-chip-status ${member.hasVoted ? "done" : "waiting"}`}>
+                          {member.hasVoted ? "Voted" : member.away ? "Away" : "Pending"}
+                        </span>
+                      </button>
+                    ))}
+                  </AdminList>
                 </div>
-              ) : (
-                <p className="bw-muted">No current-round matchups to inspect yet.</p>
-              )}
-            </div>
-          </div>
+                {inspectedRosterMemberId && (
+                  <>
+                    <div className="bw-tools">
+                      <button
+                        className="bw-btn bw-btn-outline"
+                        type="button"
+                        onClick={() => setInspectedRosterMemberId(null)}
+                      >
+                        ← All players
+                      </button>
+                      <label>
+                        Inspect player
+                        <select
+                          value={activeInspectedRosterMemberId ?? ""}
+                          onChange={(e) => setInspectedRosterMemberId(e.target.value)}
+                        >
+                          {rosterInspectorStatuses.map((m) => (
+                            <option key={m.rosterMemberId} value={m.rosterMemberId}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="bw-roster-inspector-detail">
+                      {inspectedRosterMember
+                        ? (() => {
+                            const registration = adminSnapshot.voteWatch?.members.find(
+                              (member) => member.rosterMemberId === inspectedRosterMember.rosterMemberId,
+                            );
+                            return (
+                              <div className="bw-watch-flag">
+                                <span
+                                  className={
+                                    registration?.registered ? "bw-tag bw-tag-gold" : "bw-tag bw-tag-muted"
+                                  }
+                                >
+                                  {registration?.registered ? "Hidden" : "Visible"}
+                                </span>
+                                <div>
+                                  <div className="bw-watch-flag-title">
+                                    {registration?.registered
+                                      ? `${inspectedRosterMember.name} is registered on ${registration.browserLabel ?? "a device"}`
+                                      : `${inspectedRosterMember.name} is free to pick`}
+                                  </div>
+                                  <p className="bw-muted">
+                                    {registration?.registered
+                                      ? `${registration.agent ? `${registration.agent}. ` : ""}Hidden from everyone else's name list. Free the name to make it visible again, for example when they switch devices.`
+                                      : "Shown in everyone's name list on /voting."}
+                                  </p>
+                                  {registration?.registered ? (
+                                    <div className="bw-btn-row">
+                                      <button
+                                        className="bw-btn bw-btn-outline"
+                                        onClick={() =>
+                                          void releaseNameNow(
+                                            inspectedRosterMember.rosterMemberId,
+                                            inspectedRosterMember.name,
+                                          )
+                                        }
+                                        type="button"
+                                      >
+                                        Free name (make visible)
+                                      </button>
+                                    </div>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })()
+                        : null}
+                      <div className="bw-card-title">
+                        {inspectedRosterMember ? `${inspectedRosterMember.name}'s Votes` : "Select a voter"}
+                      </div>
+                      {inspectedRosterMember && inspectedRoundVotes.length ? (
+                        <AdminList
+                          key={activeInspectedRosterMemberId}
+                          className="bw-roster-vote-list"
+                          label="player votes"
+                          terms={inspectedRoundVotes.map((v) => matchupTitle(v.matchup))}
+                          size={4}
+                        >
+                          {inspectedRoundVotes.map(({ matchup, vote }) => (
+                            <div className="bw-roster-vote-item" key={matchup.id}>
+                              <div className="bw-roster-vote-matchup">{matchupTitle(matchup)}</div>
+                              <div className="bw-roster-vote-choice">
+                                {vote ? `Voted for ${vote.entrantName}` : "No vote yet"}
+                              </div>
+                              {vote && matchup.status === "live" ? (
+                                <button
+                                  className="bw-btn bw-btn-outline"
+                                  onClick={() =>
+                                    clearVote(
+                                      matchup.id,
+                                      inspectedRosterMember.rosterMemberId,
+                                      inspectedRosterMember.name,
+                                    )
+                                  }
+                                  type="button"
+                                >
+                                  Clear vote
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </AdminList>
+                      ) : (
+                        <p className="bw-muted">No current-round matchups to inspect yet.</p>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </Pane>
+            {adminSnapshot.status === "live" && (
+              <Pane value="attendance" label="Attendance">
+                {" "}
+                <div className="bw-card">
+                  <div className="bw-card-header-row">
+                    <div>
+                      <div className="bw-card-title">Who can vote</div>
+                      <p className="bw-muted">
+                        Switch off anyone who isn&apos;t at work so turnout only counts the people who can
+                        vote. They stay switched off until you switch them back on. Votes already cast always
+                        count.
+                      </p>
+                    </div>
+                    <div className="bw-tag-row">
+                      <span className="bw-tag bw-tag-lime">
+                        {rosterInspectorStatuses.length - awayCount} can vote
+                      </span>
+                      {awayCount ? <span className="bw-tag bw-tag-muted">{awayCount} away</span> : null}
+                    </div>
+                  </div>
+                  <AdminList
+                    className="bw-availability-list"
+                    label="attendance"
+                    terms={rosterInspectorStatuses.map((m) => m.name + (m.away ? " away" : " here"))}
+                    size={8}
+                  >
+                    {rosterInspectorStatuses.map((member) => (
+                      <button
+                        aria-pressed={!member.away}
+                        className={`bw-availability-btn ${member.away ? "away" : "here"}`}
+                        disabled={adminActionPending}
+                        key={member.rosterMemberId}
+                        onClick={() =>
+                          void setAvailabilityNow({ rosterMemberId: member.rosterMemberId }, !member.away)
+                        }
+                        title={
+                          member.away
+                            ? `Switch voting back on for ${member.name}`
+                            : `Mark ${member.name} away`
+                        }
+                        type="button"
+                      >
+                        <span className="bw-availability-dot" aria-hidden="true" />
+                        <span className="bw-chip-name">{member.name}</span>
+                        <span className="bw-chip-status">{member.away ? "Away" : "Can vote"}</span>
+                      </button>
+                    ))}
+                  </AdminList>
+                  {awayCount ? (
+                    <div className="bw-btn-row">
+                      <button
+                        className="bw-btn bw-btn-outline"
+                        disabled={adminActionPending}
+                        onClick={() => void setAvailabilityNow("everyone", false)}
+                        type="button"
+                      >
+                        Everyone can vote
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </Pane>
+            )}
+            {adminSnapshot.missedVotes && (
+              <Pane value="missed" label="Missed rounds">
+                {" "}
+                <div className="bw-card">
+                  <div className="bw-card-title">Who missed a round</div>
+                  <p className="bw-muted">
+                    For each finished round: the people who could vote and didn&apos;t finish. Anyone marked
+                    away when the round closed is left out.
+                  </p>
+                  {adminSnapshot.missedVotes.length ? (
+                    adminSnapshot.missedVotes.map((round) => (
+                      <div className="bw-missed-round" key={round.roundNumber}>
+                        <div className="bw-missed-round-head">
+                          <strong>{round.roundLabel}</strong>
+                          <div className="bw-tag-row">
+                            <span
+                              className={round.missed.length ? "bw-tag bw-tag-coral" : "bw-tag bw-tag-lime"}
+                            >
+                              {round.missed.length ? `${round.missed.length} missed` : "Everyone voted"}
+                            </span>
+                            <span className="bw-tag bw-tag-muted">
+                              {round.couldVote - round.missed.length} of {round.couldVote} finished
+                            </span>
+                            {round.awayCount ? (
+                              <span className="bw-tag bw-tag-muted">{round.awayCount} away</span>
+                            ) : null}
+                            {round.missed.length ? (
+                              <CopyNamesButton
+                                label="Copy names"
+                                names={round.missed.map((member) => member.name)}
+                              />
+                            ) : null}
+                          </div>
+                        </div>
+                        {round.missed.length ? (
+                          <details className="bw-fold">
+                            <summary>Show missed players</summary>{" "}
+                            <AdminList
+                              className="bw-roster-grid"
+                              label="missed players"
+                              terms={round.missed.map((m) => m.name)}
+                              size={8}
+                            >
+                              {round.missed.map((member) => (
+                                <div className="bw-roster-chip pending" key={member.rosterMemberId}>
+                                  <span className="bw-chip-avatar pending-av">
+                                    {member.name.slice(0, 1).toUpperCase()}
+                                  </span>
+                                  <span className="bw-chip-name">{member.name}</span>
+                                  <span className="bw-chip-status waiting">
+                                    {member.votesCast === 0
+                                      ? "No votes"
+                                      : `${member.votesCast} of ${member.votesPossible}`}
+                                  </span>
+                                </div>
+                              ))}
+                            </AdminList>
+                          </details>
+                        ) : null}
+                        {!round.awayRecorded ? (
+                          <p className="bw-muted bw-missed-round-note">
+                            This round closed before away lists were kept, so it uses who is marked away right
+                            now.
+                          </p>
+                        ) : null}
+                      </div>
+                    ))
+                  ) : (
+                    <p className="bw-muted">No round has finished yet.</p>
+                  )}
+                </div>
+              </Pane>
+            )}
+            {adminSnapshot.status === "live" && (
+              <Pane value="add" label="Add players">
+                {" "}
+                <div className="bw-card">
+                  <div className="bw-card-title">Add players</div>
+                  <p className="bw-muted">
+                    Add someone mid-tournament. They can pick their name on /voting and vote in the current
+                    round right away.
+                  </p>
+                  <label className="bw-field">
+                    <span>Names</span>
+                    <textarea
+                      placeholder={"One name per line"}
+                      rows={3}
+                      value={rosterAddText}
+                      onChange={(event) => setRosterAddText(event.target.value)}
+                    />
+                    <small>Paste one or more names. Existing roster names must stay unique.</small>
+                  </label>
+                  <div className="bw-btn-row">
+                    <button
+                      className="bw-btn bw-btn-lime"
+                      disabled={rosterAddPending || !rosterAddText.trim()}
+                      onClick={() => void addRosterMembersNow()}
+                      type="button"
+                    >
+                      {rosterAddPending ? "Adding..." : "Add players"}
+                    </button>
+                  </div>
+                </div>
+              </Pane>
+            )}
+          </AdminTabs>
         </section>
       );
     }
@@ -1990,48 +2136,79 @@ export function BracketClient(props: BracketClientProps) {
         <section className="bw-section-panel active">
           <div className="bw-panel-title">Results</div>
           <p className="bw-panel-sub">
-            Every round. The current one is highlighted; votes can be cleared only while a matchup is open.
+            Choose a round and expand a matchup to see individual votes. Only open votes can be cleared.
           </p>
-          {adminSnapshot.rounds.map((round) => (
-            <div className={round.id === adminCurrentRound?.id ? "bw-card" : "bw-card is-dimmed"} key={round.id}>
-              <div className="bw-card-title">
-                {round.label}
-                <span
-                  className={`bw-tag ${round.status === "live" ? "bw-tag-lime" : round.status === "tiebreaker" ? "bw-tag-coral" : "bw-tag-muted"}`}
-                >
-                  {ROUND_STATUS_LABEL[round.status]}
-                </span>
-              </div>
-              {round.matchups.map((matchup) => (
-                <div className="bw-admin-matchup-block" key={matchup.id}>
-                  <div className="bw-matchup-name">{matchupTitle(matchup)}</div>
-                  {renderResultBars(matchup)}
-                  {matchup.adminVotes?.length ? (
-                    <div className="bw-admin-vote-list">
-                      {matchup.adminVotes.map((voteEntry) => (
-                        <div className="bw-admin-vote-item" key={`${matchup.id}-${voteEntry.rosterMemberId}`}>
-                          <span>
-                            {voteEntry.rosterMemberName} voted for {voteEntry.entrantName}
-                          </span>
-                          {matchup.status === "live" ? (
-                            <button
-                              className="bw-btn bw-btn-outline"
-                              onClick={() =>
-                                clearVote(matchup.id, voteEntry.rosterMemberId, voteEntry.rosterMemberName)
-                              }
-                              type="button"
+          <AdminTabs
+            key="results"
+            label="Results by round"
+            initial={adminCurrentRound?.id ?? adminSnapshot.rounds.at(-1)?.id}
+          >
+            {" "}
+            {adminSnapshot.rounds.map((round) => (
+              <Pane key={round.id} value={round.id} label={round.label}>
+                <div className="bw-card">
+                  <div className="bw-card-title">
+                    {round.label}
+                    <span
+                      className={`bw-tag ${round.status === "live" ? "bw-tag-lime" : round.status === "tiebreaker" ? "bw-tag-coral" : "bw-tag-muted"}`}
+                    >
+                      {ROUND_STATUS_LABEL[round.status]}
+                    </span>
+                  </div>
+                  <AdminList
+                    label="matchups"
+                    size={3}
+                    terms={round.matchups.map((m) =>
+                      [matchupTitle(m), ...(m.adminVotes ?? []).map((v) => v.rosterMemberName)].join(" "),
+                    )}
+                  >
+                    {round.matchups.map((matchup) => (
+                      <div className="bw-admin-matchup-block" key={matchup.id}>
+                        <div className="bw-matchup-name">{matchupTitle(matchup)}</div>
+                        {renderResultBars(matchup)}
+                        {matchup.adminVotes?.length ? (
+                          <details className="bw-fold">
+                            <summary>Individual votes ({matchup.adminVotes.length})</summary>
+                            <AdminList
+                              label="votes"
+                              terms={matchup.adminVotes.map((v) => v.rosterMemberName + " " + v.entrantName)}
+                              className="bw-admin-vote-list"
                             >
-                              Clear vote
-                            </button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
+                              {matchup.adminVotes.map((voteEntry) => (
+                                <div
+                                  className="bw-admin-vote-item"
+                                  key={`${matchup.id}-${voteEntry.rosterMemberId}`}
+                                >
+                                  <span>
+                                    {voteEntry.rosterMemberName} voted for {voteEntry.entrantName}
+                                  </span>
+                                  {matchup.status === "live" ? (
+                                    <button
+                                      className="bw-btn bw-btn-outline"
+                                      onClick={() =>
+                                        clearVote(
+                                          matchup.id,
+                                          voteEntry.rosterMemberId,
+                                          voteEntry.rosterMemberName,
+                                        )
+                                      }
+                                      type="button"
+                                    >
+                                      Clear vote
+                                    </button>
+                                  ) : null}
+                                </div>
+                              ))}
+                            </AdminList>
+                          </details>
+                        ) : null}
+                      </div>
+                    ))}
+                  </AdminList>
                 </div>
-              ))}
-            </div>
-          ))}
+              </Pane>
+            ))}
+          </AdminTabs>
         </section>
       );
     }
@@ -2042,162 +2219,180 @@ export function BracketClient(props: BracketClientProps) {
       return (
         <section className="bw-section-panel active">
           <div className="bw-panel-title">Settings</div>
-          <p className="bw-panel-sub">Everything that changes how this tournament runs, in one place.</p>
-
-          <div className="bw-card">
-            <div className="bw-card-header-row">
-              <div className="bw-card-title">Publishing</div>
-              <span className={ADMIN_STATUS_TAG[workspaceStatus].className}>
-                {!isPublicSnapshot(snapshot) && snapshot.queued ? "Queued" : ADMIN_STATUS_TAG[workspaceStatus].label}
-              </span>
-            </div>
-            <p className="bw-muted">
-              {isShutDown
-                ? "Shut down. Players can't vote on it any more."
-                : isTestBracket
-                  ? "A private test. Only people signed in to admin can vote, using the test link."
-                  : adminSnapshot.isCurrentPublic
-                    ? "This is the tournament players see at /voting."
-                    : adminSnapshot.queued
-                      ? "Queued for automatic launch. Publishing now replaces the current game immediately."
-                      : "Players can't see this yet. Putting it on /voting replaces whatever is showing there now."}
-            </p>
-            <div className="bw-btn-row">
-              {!isTestBracket && !adminSnapshot.isCurrentPublic && !isShutDown ? (
-                <button className="bw-btn bw-btn-lime" onClick={makeCurrentPublicNow} type="button">
-                  Put on /voting
-                </button>
-              ) : null}
-              {isTestBracket && displayTestUrl && !isShutDown ? (
-                <a className="bw-btn bw-btn-lime" href={displayTestUrl}>
-                  Open test voting
-                </a>
-              ) : null}
-            </div>
-            <div className="bw-link-stack">
-              <div>
-                <span>{isTestBracket ? "Test voting link" : "Player link"}</span>
-                <code>
+          <p className="bw-panel-sub">Manage player access and tournament controls.</p>
+          <AdminTabs key="settings" label="Tournament settings">
+            <Pane value="publishing" label="Publishing">
+              {" "}
+              <div className="bw-card">
+                <div className="bw-card-header-row">
+                  <div className="bw-card-title">Publishing</div>
+                  <span className={ADMIN_STATUS_TAG[workspaceStatus].className}>
+                    {!isPublicSnapshot(snapshot) && snapshot.queued
+                      ? "Queued"
+                      : ADMIN_STATUS_TAG[workspaceStatus].label}
+                  </span>
+                </div>
+                <p className="bw-muted">
                   {isShutDown
-                    ? "Not available (shut down)"
+                    ? "Shut down. Players can't vote on it any more."
                     : isTestBracket
-                      ? displayTestUrl
+                      ? "A private test. Only people signed in to admin can vote, using the test link."
                       : adminSnapshot.isCurrentPublic
-                        ? displayCurrentUrl
-                        : "Not on /voting yet"}
-                </code>
-              </div>
-              {displayAdminUrl ? (
-                <div>
-                  <span>Admin link</span>
-                  <code>{displayAdminUrl}</code>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {liveRound ? (
-            <div className="bw-card">
-              <div className="bw-card-title">Rounds</div>
-              <p className="bw-muted" suppressHydrationWarning>
-                {liveRound.label} closes on its own in <Countdown target={liveRound.endsAt} />. End it early to close
-                voting now with the votes cast so far. The next round opens at its scheduled start: the next day&apos;s
-                window for a daily tournament, or straight away if rounds run back to back.
-              </p>
-              <div className="bw-btn-row">
-                <button className="bw-btn bw-btn-outline" onClick={advanceNow} type="button">
-                  End {liveRound.label} now
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {adminSnapshot.undo ? (
-            <div className="bw-danger-card">
-              <div className="bw-danger-card-header">
-                <div>
-                  <div className="bw-danger-card-title">
-                    Undo the {adminSnapshot.undo.action === "restart" ? "restart" : "shut down"}
-                  </div>
-                  <div className="bw-danger-card-desc">
-                    {adminSnapshot.undo.action === "restart" ? "Restarted" : "Shut down"}{" "}
-                    {formatEasternDateTime(adminSnapshot.undo.at)}. Undo puts the tournament back exactly as it was
-                    then; votes and name picks since then are lost.
-                  </div>
-                </div>
-                <button
-                  className="bw-btn bw-btn-outline"
-                  disabled={adminActionPending}
-                  onClick={() => void undoNow(adminSnapshot.undo!)}
-                  type="button"
-                >
-                  Undo
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {!isShutDown ? (
-            <>
-              <div className="bw-card-title bw-settings-danger-title">Danger</div>
-              {adminSnapshot.status === "live" ? (
-                <div className="bw-danger-card">
-                  <div className="bw-danger-card-header">
-                    <div>
-                      <div className="bw-danger-card-title">Reset all names</div>
-                      <div className="bw-danger-card-desc">
-                        Frees every name so everyone picks theirs again on /voting. Votes are kept. To free one person,
-                        use Players.
-                      </div>
-                    </div>
-                    <button className="bw-btn bw-btn-danger" onClick={resetVoterBindingsNow} type="button">
-                      Reset names
+                        ? "This is the tournament players see at /voting."
+                        : adminSnapshot.queued
+                          ? "Queued for automatic launch. Publishing now replaces the current game immediately."
+                          : "Players can't see this yet. Putting it on /voting replaces whatever is showing there now."}
+                </p>
+                <div className="bw-btn-row">
+                  {!isTestBracket && !adminSnapshot.isCurrentPublic && !isShutDown ? (
+                    <button className="bw-btn bw-btn-lime" onClick={makeCurrentPublicNow} type="button">
+                      Put on /voting
                     </button>
-                  </div>
+                  ) : null}
+                  {isTestBracket && displayTestUrl && !isShutDown ? (
+                    <a className="bw-btn bw-btn-lime" href={displayTestUrl}>
+                      Open test voting
+                    </a>
+                  ) : null}
                 </div>
-              ) : null}
-              {adminSnapshot.status !== "completed" || isTestBracket ? (
-                <div className="bw-danger-card">
-                  <div className="bw-danger-card-header">
-                    <div>
-                      <div className="bw-danger-card-title">Restart from round one</div>
-                      <div className="bw-danger-card-desc">
-                        Clears every vote and starts again from round one on a fresh schedule.
-                      </div>
-                    </div>
-                    <button
-                      className="bw-btn bw-btn-danger"
-                      disabled={adminActionPending}
-                      onClick={() => void restartNow()}
-                      type="button"
-                    >
-                      Restart
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              <div className="bw-danger-card">
-                <div className="bw-danger-card-header">
+                <div className="bw-link-stack">
                   <div>
-                    <div className="bw-danger-card-title">{isTestBracket ? "Discard this test" : "Shut down"}</div>
-                    <div className="bw-danger-card-desc">
-                      {isTestBracket
-                        ? "Turns the test off and keeps it out of history."
-                        : "Stops voting and takes it off /voting. You can undo it from here afterwards."}
-                    </div>
+                    <span>{isTestBracket ? "Test voting link" : "Player link"}</span>
+                    <code>
+                      {isShutDown
+                        ? "Not available (shut down)"
+                        : isTestBracket
+                          ? displayTestUrl
+                          : adminSnapshot.isCurrentPublic
+                            ? displayCurrentUrl
+                            : "Not on /voting yet"}
+                    </code>
                   </div>
-                  <button
-                    className="bw-btn bw-btn-danger-solid"
-                    disabled={adminActionPending}
-                    onClick={() => void shutDownNow()}
-                    type="button"
-                  >
-                    {isTestBracket ? "Discard" : "Shut down"}
-                  </button>
+                  {displayAdminUrl ? (
+                    <div>
+                      <span>Admin link</span>
+                      <code>{displayAdminUrl}</code>
+                    </div>
+                  ) : null}
                 </div>
               </div>
-            </>
-          ) : null}
+            </Pane>
+            {liveRound && (
+              <Pane value="round" label="Round controls">
+                {" "}
+                <div className="bw-card">
+                  <div className="bw-card-title">Rounds</div>
+                  <p className="bw-muted" suppressHydrationWarning>
+                    {liveRound.label} closes on its own in <Countdown target={liveRound.endsAt} />. End it
+                    early to close voting now with the votes cast so far. The next round opens at its
+                    scheduled start: the next day&apos;s window for a daily tournament, or straight away if
+                    rounds run back to back.
+                  </p>
+                  <div className="bw-btn-row">
+                    <button className="bw-btn bw-btn-outline" onClick={advanceNow} type="button">
+                      End {liveRound.label} now
+                    </button>
+                  </div>
+                </div>
+              </Pane>
+            )}
+            {(adminSnapshot.undo || !isShutDown) && (
+              <Pane value="manage" label={adminSnapshot.undo ? "Undo & reset" : "Reset & shutdown"}>
+                {" "}
+                {adminSnapshot.undo ? (
+                  <div className="bw-danger-card">
+                    <div className="bw-danger-card-header">
+                      <div>
+                        <div className="bw-danger-card-title">
+                          Undo the {adminSnapshot.undo.action === "restart" ? "restart" : "shut down"}
+                        </div>
+                        <div className="bw-danger-card-desc">
+                          {adminSnapshot.undo.action === "restart" ? "Restarted" : "Shut down"}{" "}
+                          {formatEasternDateTime(adminSnapshot.undo.at)}. Undo puts the tournament back
+                          exactly as it was then; votes and name picks since then are lost.
+                        </div>
+                      </div>
+                      <button
+                        className="bw-btn bw-btn-outline"
+                        disabled={adminActionPending}
+                        onClick={() => void undoNow(adminSnapshot.undo!)}
+                        type="button"
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {!isShutDown ? (
+                  <>
+                    <div className="bw-card-title bw-settings-danger-title">Danger</div>
+                    {adminSnapshot.status === "live" ? (
+                      <div className="bw-danger-card">
+                        <div className="bw-danger-card-header">
+                          <div>
+                            <div className="bw-danger-card-title">Reset all names</div>
+                            <div className="bw-danger-card-desc">
+                              Frees every name so everyone picks theirs again on /voting. Votes are kept. To
+                              free one person, use Players.
+                            </div>
+                          </div>
+                          <button
+                            className="bw-btn bw-btn-danger"
+                            onClick={resetVoterBindingsNow}
+                            type="button"
+                          >
+                            Reset names
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                    {adminSnapshot.status !== "completed" || isTestBracket ? (
+                      <div className="bw-danger-card">
+                        <div className="bw-danger-card-header">
+                          <div>
+                            <div className="bw-danger-card-title">Restart from round one</div>
+                            <div className="bw-danger-card-desc">
+                              Clears every vote and starts again from round one on a fresh schedule.
+                            </div>
+                          </div>
+                          <button
+                            className="bw-btn bw-btn-danger"
+                            disabled={adminActionPending}
+                            onClick={() => void restartNow()}
+                            type="button"
+                          >
+                            Restart
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="bw-danger-card">
+                      <div className="bw-danger-card-header">
+                        <div>
+                          <div className="bw-danger-card-title">
+                            {isTestBracket ? "Discard this test" : "Shut down"}
+                          </div>
+                          <div className="bw-danger-card-desc">
+                            {isTestBracket
+                              ? "Turns the test off and keeps it out of history."
+                              : "Stops voting and takes it off /voting. You can undo it from here afterwards."}
+                          </div>
+                        </div>
+                        <button
+                          className="bw-btn bw-btn-danger-solid"
+                          disabled={adminActionPending}
+                          onClick={() => void shutDownNow()}
+                          type="button"
+                        >
+                          {isTestBracket ? "Discard" : "Shut down"}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : null}
+              </Pane>
+            )}
+          </AdminTabs>
         </section>
       );
     }
@@ -2213,7 +2408,10 @@ export function BracketClient(props: BracketClientProps) {
           body: "This tournament will appear on the voting page at opening. Check the calendar for the schedule.",
         }
       : workspaceStatus === "shut-down"
-        ? { title: "This tournament is shut down", body: "Players can't vote on it. Its results are still here." }
+        ? {
+            title: "This tournament is shut down",
+            body: "Players can't vote on it. Its results are still here.",
+          }
         : workspaceStatus === "test"
           ? {
               title: "This is a private test",
@@ -2229,7 +2427,11 @@ export function BracketClient(props: BracketClientProps) {
                 title: championName ? `Finished. ${championName} won.` : "Finished",
                 body: "Every round is done.",
                 action: (
-                  <button className="bw-btn bw-btn-outline" onClick={() => setAdminSection("results")} type="button">
+                  <button
+                    className="bw-btn bw-btn-outline"
+                    onClick={() => setAdminSection("results")}
+                    type="button"
+                  >
                     See results
                   </button>
                 ),
@@ -2250,7 +2452,9 @@ export function BracketClient(props: BracketClientProps) {
       <section className="bw-section-panel active">
         <div className="bw-panel-title">Overview</div>
         <p className="bw-panel-sub">
-          {!isPublicSnapshot(snapshot) && snapshot.queued ? "Queued" : ADMIN_STATUS_TAG[workspaceStatus].label}
+          {!isPublicSnapshot(snapshot) && snapshot.queued
+            ? "Queued"
+            : ADMIN_STATUS_TAG[workspaceStatus].label}
           {adminCurrentRound ? ` · ${adminCurrentRound.label}` : ""}
           {adminSnapshot.rounds.length
             ? ` · ${adminSnapshot.rounds.length} round${adminSnapshot.rounds.length === 1 ? "" : "s"}`
@@ -2263,7 +2467,9 @@ export function BracketClient(props: BracketClientProps) {
               <div className="bw-watch-flag-title">{nextStep.title}</div>
               <p className="bw-muted">{nextStep.body}</p>
             </div>
-            {"action" in nextStep && nextStep.action ? <div className="bw-btn-row">{nextStep.action}</div> : null}
+            {"action" in nextStep && nextStep.action ? (
+              <div className="bw-btn-row">{nextStep.action}</div>
+            ) : null}
           </div>
         ) : null}
 
@@ -2288,7 +2494,9 @@ export function BracketClient(props: BracketClientProps) {
                 ) : adminCurrentRound && hydrated ? (
                   <Countdown
                     target={
-                      adminCurrentRound.status === "upcoming" ? adminCurrentRound.startsAt : adminCurrentRound.endsAt
+                      adminCurrentRound.status === "upcoming"
+                        ? adminCurrentRound.startsAt
+                        : adminCurrentRound.endsAt
                     }
                   />
                 ) : (
@@ -2306,24 +2514,8 @@ export function BracketClient(props: BracketClientProps) {
           </div>
         ) : null}
 
-        <div className="bw-card">
-          <div className="bw-card-title">
-            {openMatchups.length ? `Open for voting (${openMatchups.length})` : "Open for voting"}
-          </div>
-          {openMatchups.length ? (
-            openMatchups.map((matchup) => (
-              <div className="bw-admin-matchup-block" key={matchup.id}>
-                <div className="bw-matchup-name">{matchupTitle(matchup)}</div>
-                {renderResultBars(matchup)}
-              </div>
-            ))
-          ) : (
-            <p className="bw-muted">Nothing is open for voting right now. {currentRoundBanner.body}</p>
-          )}
-        </div>
-
         {!isTestBracket && adminSnapshot.isCurrentPublic && adminSnapshot.status !== "disabled" ? (
-          <div className="bw-card">
+          <div className="bw-card bw-player-link">
             <div className="bw-card-title">Player link</div>
             <div className="bw-link-stack">
               <div>
@@ -2336,6 +2528,23 @@ export function BracketClient(props: BracketClientProps) {
             </div>
           </div>
         ) : null}
+        <div className="bw-card">
+          <div className="bw-card-title">
+            {openMatchups.length ? `Open for voting (${openMatchups.length})` : "Open for voting"}
+          </div>
+          {openMatchups.length ? (
+            <AdminList size={3} label="open matchups" terms={openMatchups.map((m) => matchupTitle(m))}>
+              {openMatchups.map((matchup) => (
+                <div className="bw-admin-matchup-block" key={matchup.id}>
+                  <div className="bw-matchup-name">{matchupTitle(matchup)}</div>
+                  {renderResultBars(matchup)}
+                </div>
+              ))}
+            </AdminList>
+          ) : (
+            <p className="bw-muted">Nothing is open for voting right now. {currentRoundBanner.body}</p>
+          )}
+        </div>
       </section>
     );
   }
