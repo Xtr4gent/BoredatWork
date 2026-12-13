@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** The admin portal's top bar, shared by every admin page. */
-export function AdminTopNav({ active }: { active: "tournaments" | "new" | "workspace" }) {
+export function AdminTopNav({ active }: { active: "tournaments" | "new" | "workspace" | "tools" }) {
   return (
     <nav className="bw-admin-nav" aria-label="Admin">
       <Link className="bw-nav-logo" href="/admin">
@@ -9,11 +9,14 @@ export function AdminTopNav({ active }: { active: "tournaments" | "new" | "works
       </Link>
       <span className="bw-nav-badge">Admin</span>
       <div className="bw-nav-tabs">
-        <Link className={`bw-nav-tab ${active !== "new" ? "active" : ""}`} href="/admin">
+        <Link className={`bw-nav-tab ${active !== "new" && active !== "tools" ? "active" : ""}`} href="/admin">
           Tournaments
         </Link>
         <Link className={`bw-nav-tab ${active === "new" ? "active" : ""}`} href="/admin/new">
           + New tournament
+        </Link>
+        <Link prefetch={false} className={active === "tools" ? "bw-nav-tab active" : "bw-nav-tab"} href="/admin/tools">
+          Tools
         </Link>
       </div>
       <div className="bw-btn-row">

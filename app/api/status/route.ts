@@ -9,7 +9,10 @@ export async function GET(request?: Request) {
   const compact = request && new URL(request.url).searchParams.get("live") === "1";
   const { current, history: past } = await getOverview(!compact);
   const live = current?.live ?? false;
-  if (compact) return NextResponse.json({ live, title: current?.title ?? null }, { headers: { "Cache-Control": "no-store" } });
+  if (compact && new URL(request!.url).searchParams.has("card"))
+    return NextResponse.json(current, { headers: { "Cache-Control": "no-store" } });
+  if (compact)
+    return NextResponse.json({ live, title: current?.title ?? null }, { headers: { "Cache-Control": "no-store" } });
   const history = past.map((item) => ({
     topic: item.title,
     winner: item.winnerName,

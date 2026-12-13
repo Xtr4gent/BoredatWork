@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { Clock } from "./Clock";
 import type { PublicSummary } from "@/lib/workquiz/store";
 
 const STEPS = [
@@ -40,31 +41,31 @@ function formatTournamentDate(value: string) {
 }
 
 type LandingPageClientProps = {
-  initialIsLive: boolean;
-  initialTitle: string | null;
+  initial: PublicSummary | null;
+  office: string;
   pastTopics: PublicSummary[];
 };
-
-export default function LandingPageClient({
-  initialIsLive,
-  initialTitle,
-  pastTopics,
-}: LandingPageClientProps) {
-  const [isLive, setIsLive] = useState(initialIsLive);
-  const [title, setTitle] = useState(initialTitle);
-
+export default function LandingPageClient({ initial, office, pastTopics }: LandingPageClientProps) {
+  const [card, show] = useState(initial);
+  const isLive = card?.live;
+  const title = card?.title;
+  const phase = card?.winnerName
+    ? "Final results"
+    : card?.phase === "tiebreaker"
+      ? "Tie decision"
+      : isLive
+        ? "Voting open"
+        : "Coming up";
   useEffect(() => {
     let pending = false;
     const controller = new AbortController();
     async function check() {
-      if (pending) return;
+      if (pending || !navigator.onLine) return;
       pending = true;
       try {
-        const response = await fetch("/api/status?live=1", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/status?live=1&card=1", { cache: "no-store", signal: controller.signal });
         if (!response.ok) return;
-        const data = (await response.json()) as { live: boolean; title: string | null };
-        setTitle(data.title);
-        setIsLive(Boolean(data.live));
+        show(await response.json());
       } catch {
         // Keep the last confirmed state through a network interruption.
       } finally {
@@ -74,11 +75,15 @@ export default function LandingPageClient({
 
     // Hidden tabs skip polling entirely; we re-check the moment the user
     // returns so the banner never looks stale.
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void check();
-      }
-    }, 60000);
+    const deadline =
+      card?.next && Date.parse(card.next) > Date.now() && Date.parse(card.next) - Date.now() < 2147482000
+        ? window.setTimeout(
+            () => {
+              if (!document.hidden) void check();
+            },
+            Date.parse(card.next) - Date.now() + 500,
+          )
+        : undefined;
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -86,14 +91,18 @@ export default function LandingPageClient({
       }
     };
 
+    const id = window.setInterval(onVisible, card?.next || card?.phase === "tiebreaker" ? 60000 : 900000);
+    window.addEventListener("online", onVisible);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       controller.abort();
+      window.removeEventListener("online", onVisible);
       window.clearInterval(id);
+      window.clearTimeout(deadline);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [card?.next, card?.phase]);
 
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>(".reveal");
@@ -114,24 +123,43 @@ export default function LandingPageClient({
   }, []);
 
   const destination = title ? "/voting" : pastTopics.length ? "#past" : "#how";
-  const action = isLive ? "Cast your vote →" : title ? "View tournament →" : pastTopics.length ? "Explore past winners ↓" : "How to play ↓";
+  const action = isLive
+    ? "Cast your vote →"
+    : title
+      ? "View tournament →"
+      : pastTopics.length
+        ? "Explore past winners ↓"
+        : "How to play ↓";
 
   return (
     <main>
+      <nav className="bw-sitebar shell" aria-label="Tournament links">
+        <strong>{office}</strong>
+        <Link prefetch={false} href="/archive">
+          Hall of Fame
+        </Link>
+        <Link prefetch={false} href="/screen">
+          TV view
+        </Link>
+      </nav>
 
-        <div className={`live-strip ${isLive ? "live-strip--on" : "live-strip--off"}`}>
-          <span className="live-strip__dot" />
-          {isLive ? (
-            <>
-              <span>{title} · Voting is open</span>
-              <Link href="/voting" className="live-strip__link">
-                join the vote →
-              </Link>
-            </>
-          ) : (
-            title ? <span>{title} · Voting is closed</span> : "Between tournaments · Check back soon"
-          )}
-        </div>
+      <div className={`live-strip ${isLive ? "live-strip--on" : "live-strip--off"}`}>
+        <span className="live-strip__dot" />
+        {isLive ? (
+          <>
+            <span>{title} · Voting is open</span>
+            <Link href="/voting" className="live-strip__link">
+              join the vote →
+            </Link>
+          </>
+        ) : title ? (
+          <span>
+            {title} · {phase}
+          </span>
+        ) : (
+          "Between tournaments · Check back soon"
+        )}
+      </div>
 
       <section className="lp-hero shell">
         <div className="lp-hero__copy">
@@ -145,50 +173,57 @@ export default function LandingPageClient({
             Settle an office debate, one matchup at a time. Pick your favourites and see who takes the title.
           </p>
           <div className="lp-hero__cta">
-            <Link
-              href={destination}
-              className="primary-button lp-cta-main"
-            >
+            <Link href={destination} className="primary-button lp-cta-main">
               {action}
             </Link>
-            {destination !== "#how" && <a href="#how" className="pill">
-              How it works ↓
-            </a>}
+            {destination !== "#how" && (
+              <a href="#how" className="pill">
+                How it works ↓
+              </a>
+            )}
           </div>
         </div>
 
-        <div className="panel lp-bracket-card">
-          <span className="eyebrow">Sample bracket</span>
-          <p className="lp-bracket-card__topic">Best ’90s movie</p>
-          <div className="lp-bracket">
-            <div className="lp-bracket__col">
-              <p className="lp-bracket__label">Semis</p>
-              <div className="lp-bracket__match">
-                <div className="lp-bracket__opt lp-bracket__opt--win">The Matrix</div>
-                <div className="lp-bracket__opt lp-bracket__opt--lose">Home Alone</div>
-              </div>
-              <div className="lp-bracket__match" style={{ marginTop: 10 }}>
-                <div className="lp-bracket__opt lp-bracket__opt--lose">Titanic</div>
-                <div className="lp-bracket__opt lp-bracket__opt--win">Jurassic Park</div>
-              </div>
-            </div>
-            <div className="lp-bracket__arrow">›</div>
-            <div className="lp-bracket__col">
-              <p className="lp-bracket__label">Final</p>
-              <div className="lp-bracket__match" style={{ marginTop: 28 }}>
-                <div className="lp-bracket__opt lp-bracket__opt--win">The Matrix</div>
-                <div className="lp-bracket__opt lp-bracket__opt--lose">Jurassic Park</div>
-              </div>
-            </div>
-            <div className="lp-bracket__arrow">›</div>
-            <div className="lp-bracket__col">
-              <p className="lp-bracket__label">Champion</p>
-              <div className="lp-bracket__match" style={{ marginTop: 28 }}>
-                <div className="lp-bracket__opt lp-bracket__opt--champ">The Matrix</div>
-              </div>
-            </div>
+        <article className="panel lp-bracket-card bw-feature">
+          <div className="bw-feature-top">
+            <span className="eyebrow">{card ? phase : "Next tournament"}</span>
+            <span aria-hidden="true">✦</span>
           </div>
-        </div>
+          <h2>{title ?? "What should we settle next?"}</h2>
+          {card?.winnerName ? (
+            <>
+              <span className="eyebrow">Champion</span>
+              <strong className="bw-feature-value">{card.winnerName}</strong>
+              <p className="muted">
+                {card.entrantNames.length} contenders · {card.votes} votes
+              </p>
+            </>
+          ) : card?.next ? (
+            <>
+              <span className="eyebrow">
+                {card.label} · {isLive ? "Closes" : "Opens"} in
+              </span>
+              <strong className="bw-feature-value">
+                <Clock at={card.next} />
+              </strong>
+              <p>
+                {new Date(card.next).toLocaleString("en-CA", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: "America/Toronto",
+                })}{" "}
+                ET
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              {card ? "Waiting on a tie decision." : "Explore the Hall of Fame for past winners."}
+            </p>
+          )}
+          <Link className="bw-record" href={title ? "/voting" : "/archive"}>
+            {title ? "Open bracket" : "See past tournaments"} <span>↗</span>
+          </Link>
+        </article>
       </section>
 
       <div className="lp-ticker" aria-hidden>
@@ -226,11 +261,7 @@ export default function LandingPageClient({
         </div>
         <div className="lp-steps">
           {STEPS.map((step, index) => (
-            <div
-              key={step.num}
-              className="panel lp-step reveal"
-              style={{ transitionDelay: `${index * 0.1}s` }}
-            >
+            <div key={step.num} className="panel lp-step reveal" style={{ transitionDelay: `${index * 0.1}s` }}>
               <span className="lp-step__num">{step.num}</span>
               <h3 className="lp-step__title">{step.title}</h3>
               <p className="muted">{step.desc}</p>
@@ -257,9 +288,7 @@ export default function LandingPageClient({
                 className="panel lp-topic-card reveal"
                 style={{ transitionDelay: `${index * 0.08}s` }}
               >
-                <span className="eyebrow lp-topic-card__eyebrow">
-                  {formatTournamentDate(topic.tournamentDate)}
-                </span>
+                <span className="eyebrow lp-topic-card__eyebrow">{formatTournamentDate(topic.tournamentDate)}</span>
                 <p className="lp-topic-card__topic">{topic.title}</p>
                 <p className="eyebrow lp-topic-card__champion-label">Champion</p>
                 <p className="lp-topic-card__winner">🏆 {topic.winnerName}</p>
@@ -287,18 +316,22 @@ export default function LandingPageClient({
         </div>
       </section>
 
-      {title && <section className="lp-cta-section shell">
-        <div className="panel lp-cta-panel">
-          <span className="eyebrow">Ready?</span>
-          <h2 className="lp-cta-panel__h2">{title}</h2>
-          <p className="muted lp-cta-panel__sub">{isLive ? "Pick your favourites before voting closes." : "See the latest results."}</p>
-          <div className="lp-cta-panel__actions">
-            <Link href="/voting" className="primary-button">
-              {action}
-            </Link>
+      {title && (
+        <section className="lp-cta-section shell">
+          <div className="panel lp-cta-panel">
+            <span className="eyebrow">Ready?</span>
+            <h2 className="lp-cta-panel__h2">{title}</h2>
+            <p className="muted lp-cta-panel__sub">
+              {isLive ? "Pick your favourites before voting closes." : "See the latest results."}
+            </p>
+            <div className="lp-cta-panel__actions">
+              <Link href="/voting" className="primary-button">
+                {action}
+              </Link>
+            </div>
           </div>
-        </div>
-      </section>}
+        </section>
+      )}
 
       <footer className="lp-footer shell">
         <span className="muted">© {new Date().getFullYear()} Bored@Work</span>

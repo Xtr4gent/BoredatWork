@@ -12,7 +12,7 @@ do not let them drift apart again.
 ## Aesthetic Direction
 - **Direction:** Dark sports-broadcast scoreboard. Near-black surfaces, one bright lime accent, bold condensed-feeling display type.
 - **Mood:** Punchy, live, a little playful. It should feel like a scoreboard during a game, not a spreadsheet.
-- **Theme:** Dark only. There is no light theme; do not add one unless asked.
+- **Theme:** Dark by default. The optional light palette uses warm white surfaces, dark text and deep green emphasis, saved on this device.
 
 ## Typography
 - **Display:** `Syne` 700/800 (`--font-display`). Used for page and panel titles, stats, primary buttons (`.bw-btn-lime`), and score-style emphasis. Other `.bw-btn` variants use `DM Sans`. Panel titles are uppercase with tight tracking (`-0.04em`).
@@ -71,6 +71,7 @@ Rules:
 ## Decisions Log
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-13 | Added a light palette, TV display and host tools | Gabe requested both themes, public and organiser features |
 | 2026-04-21 | Restored the warm paper visual system from the provided reference file | User asked for the site to match the exact supplied design |
 | 2026-04-21 | Standardized on Barlow Condensed + Instrument Sans | Matches the supplied layout and preserves the sports-bracket feel |
 | 2026-10-15 | Rewrote this file to match the live app: dark theme, lime accent, Syne + DM Sans | The app moved to the dark scoreboard look; the old light/cream spec no longer described anything in the code and reviewers were enforcing it against new work (Gabe approved) |

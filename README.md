@@ -77,3 +77,36 @@ key exists. WORKQUIZ_DAILY_PHOTO_LIMIT limits these attempts per Toronto day
 A missing database or exhausted budget leaves Wikimedia available.
 
 Run tests only on disposable storage. The test suite resets its store.
+
+## Office tools
+
+The host desk at /admin links to /admin/tools. Set the office name, player groups,
+away defaults, voting hours and closure dates under Office. Settings apply to new
+games. Each daily round keeps Toronto wall time across daylight saving changes.
+Weekend skipping is optional. Enter holidays and other closures for your office.
+Queue future launches to switch /voting automatically. A conflicting active game
+or missed first window moves launch to the next allowed day. The existing clock
+keeps scheduled games awake until their deadlines, so avoid queuing months ahead
+when idle savings matter. The host can still publish immediately.
+
+Manual tie decisions remain the default. The random option uses a stable coin
+flip per match. Sudden death keeps the original tie and opens a fresh ballot
+for five minutes. The first valid vote decides each tied matchup. Unanswered
+ties wait for the host. Player predictions lock on submission before the player's
+first vote in round one. Ideas are private to the submitting player and hosts.
+
+PostgreSQL keeps the last five recovery points per public game at lifecycle
+changes and before individual admin edits. These live in the same database.
+A restore builds an isolated private test with new links and no browser bindings.
+Download full backups separately for off-site recovery. The Office cost display
+reads daily paid search reservations and game storage on demand. Enter monthly
+Railway usage manually. The deployment limit caps the in-app photo budget.
+
+Open /screen for a QR code, turnout and public matchups. It refreshes every 15
+seconds during visible live voting and every 30 seconds during a tie decision.
+Between games, the display and homepage check every 15 minutes while visible
+and on returning to the tab. Open /archive for completed results. The
+appearance button offers the optional light theme and installation help.
+Templates, setup drafts and appearance stay on the current browser. Use a
+trusted device for setup. Ballots require a connection and are never cached
+for offline submission. Copying a reminder or saving a PNG sends nothing.

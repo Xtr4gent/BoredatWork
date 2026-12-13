@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { RuleFields } from "./OfficeControls";
+import { calendar, officeDay, nextDay, validRules, type Rules, type Office } from "@/lib/workquiz/office";
 import { useRouter } from "next/navigation";
 
 import type { BracketKind, BracketSnapshot, EntrantInput, SeedingMode } from "@/lib/workquiz/types";
@@ -32,48 +34,6 @@ const DEFAULT_ENTRANTS = [
 ].join("\n");
 const DEFAULT_ROSTER = "Gabe\nAlex\nJordan\nSam\nPriya\nMaya\nLuca\nTaylor";
 
-function toLocalDateTimeValue(date: Date) {
-  const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000);
-  return offsetDate.toISOString().slice(0, 16);
-}
-
-function toLocalDateValue(date: Date) {
-  return toLocalDateTimeValue(date).slice(0, 10);
-}
-
-function getNextSixAmRoundStart() {
-  const now = new Date();
-  const nextStart = new Date(now);
-  nextStart.setHours(6, 0, 0, 0);
-
-  if (nextStart.getTime() <= now.getTime()) {
-    nextStart.setDate(nextStart.getDate() + 1);
-  }
-
-  return nextStart;
-}
-
-function getSameDayEightPm(date: Date) {
-  const end = new Date(date);
-  end.setHours(20, 0, 0, 0);
-  return end;
-}
-
-function getRoundWindowForLocalDate(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) {
-    return null;
-  }
-
-  const start = new Date(year, month - 1, day, 6, 0, 0, 0);
-  const end = new Date(year, month - 1, day, 20, 0, 0, 0);
-
-  return {
-    startsAt: toLocalDateTimeValue(start),
-    endsAt: toLocalDateTimeValue(end),
-  };
-}
-
 const CREATE_STEPS = ["Details", "Contenders", "Players", "Review"];
 
 /** "Mon, Oct 19" for a yyyy-mm-dd value; noon avoids any time-zone day shift. */
@@ -82,26 +42,6 @@ function formatRoundDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-}
-
-/** yyyy-mm-dd plus whole days, without going through the local clock. */
-function addDays(value: string, days: number) {
-  const date = new Date(`${value}T12:00:00Z`);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** "6:00 AM" from a yyyy-mm-ddThh:mm local value, read as written (no time-zone conversion). */
-function formatClock(value: string) {
-  const match = /T(\d{2}):(\d{2})/.exec(value);
-  if (!match) {
-    return value;
-  }
-  const hours = Number(match[1]);
-  return `${hours % 12 === 0 ? 12 : hours % 12}:${match[2]} ${hours < 12 ? "AM" : "PM"}`;
 }
 
 function moveContenders<T>(items: T[], from: number, to: number) {
@@ -150,39 +90,63 @@ type PhotoSuggestion = {
 
 export function CreateBracketForm({
   initialTemplate,
+  office,
 }: {
+  office: Office;
   initialTemplate?: {
     title: string;
     entrants: EntrantInput[];
     rosterMembers: string[];
     seedingMode: SeedingMode;
     sourceTitle?: string;
+    rules?: Rules;
   } | null;
 }) {
   const router = useRouter();
-  const defaultRoundStart = useMemo(() => getNextSixAmRoundStart(), []);
+  const [rules, change] = useState(initialTemplate?.rules ?? office.rules);
+  const [queued, queue] = useState(false);
+  type Draft = {
+    title: string;
+    entrantsText: string;
+    rosterText: string;
+    seedingMode: SeedingMode;
+    rules: Rules;
+    directQualifierNames: string[];
+    roundDate: string;
+    queued: boolean;
+    previewSeededEntrants: EntrantInput[];
+  };
+  const [templates, saveTemplates] = useState<Draft[]>([]);
+  const [notice, tell] = useState("");
+  const [trial, pick] = useState<Record<string, string>>({});
+  const draftKey = "bw.setup." + (initialTemplate?.sourceTitle ?? "new");
   const [title, setTitle] = useState(initialTemplate?.title ?? DEFAULT_TITLE);
   const [entrantsText, setEntrantsText] = useState(
     initialTemplate?.entrants.map(contenderLine).join("\n") ?? DEFAULT_ENTRANTS,
   );
-  const [rosterText, setRosterText] = useState(
-    initialTemplate?.rosterMembers.join("\n") ?? DEFAULT_ROSTER,
-  );
+  const [rosterText, setRosterText] = useState(initialTemplate?.rosterMembers.join("\n") ?? DEFAULT_ROSTER);
   const [seedingMode, setSeedingMode] = useState<SeedingMode>(initialTemplate?.seedingMode ?? "manual");
-  const [roundDate, setRoundDate] = useState(() => toLocalDateValue(defaultRoundStart));
-  const [startsAt, setStartsAt] = useState(() => toLocalDateTimeValue(defaultRoundStart));
-  const [endsAt, setEndsAt] = useState(() => toLocalDateTimeValue(getSameDayEightPm(defaultRoundStart)));
+  const [roundDate, setRoundDate] = useState(() => nextDay(officeDay()));
+  const first = useMemo(() => {
+    try {
+      return calendar(roundDate, rules, 1)[0];
+    } catch {
+      return null;
+    }
+  }, [roundDate, rules]);
+  const startsAt = first?.startsAt ?? "";
+  const endsAt = first?.endsAt ?? "";
   const [previewSeededEntrants, setPreviewSeededEntrants] = useState<EntrantInput[]>(() =>
     initialTemplate?.seedingMode === "random"
       ? shufflePreview(initialTemplate.entrants)
-      : initialTemplate?.entrants ?? parseContendersFromText(entrantsText),
+      : (initialTemplate?.entrants ?? parseContendersFromText(entrantsText)),
   );
   const [error, setError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewSnapshot, setPreviewSnapshot] = useState<BracketSnapshot | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const [isStorageReady, setIsStorageReady] = useState(Boolean(initialTemplate));
+  const [isStorageReady, setIsStorageReady] = useState(false);
   const [isPhotoLookupLoading, setIsPhotoLookupLoading] = useState(false);
   const [photoLookupError, setPhotoLookupError] = useState<string | null>(null);
   const [photoSuggestions, setPhotoSuggestions] = useState<PhotoSuggestion[]>([]);
@@ -220,8 +184,8 @@ export function CreateBracketForm({
   );
   const rosterMembers = useMemo(() => parseEntrantsFromText(rosterText), [rosterText]);
   const previewIsValid = useMemo(() => {
-    const startsAtIso = new Date(startsAt).toISOString();
-    const endsAtIso = new Date(endsAt).toISOString();
+    const startsAtIso = startsAt;
+    const endsAtIso = endsAt;
 
     return (
       !!title.trim() &&
@@ -245,8 +209,8 @@ export function CreateBracketForm({
       return;
     }
 
-    const startsAtIso = new Date(startsAt).toISOString();
-    const endsAtIso = new Date(endsAt).toISOString();
+    const startsAtIso = startsAt;
+    const endsAtIso = endsAt;
 
     const controller = new AbortController();
     const timeout = window.setTimeout(async () => {
@@ -261,6 +225,7 @@ export function CreateBracketForm({
           rosterMembers,
           seededEntrants: previewSeededEntrants,
           seedingMode,
+          rules,
           startsAt: startsAtIso,
           endsAt: endsAtIso,
         }),
@@ -293,57 +258,104 @@ export function CreateBracketForm({
       controller.abort();
       window.clearTimeout(timeout);
     };
-  }, [directQualifierNames, endsAt, entrants, previewIsValid, previewSeededEntrants, rosterMembers, seedingMode, startsAt, step, title]);
+  }, [
+    rules,
+    directQualifierNames,
+    endsAt,
+    entrants,
+    previewIsValid,
+    previewSeededEntrants,
+    rosterMembers,
+    seedingMode,
+    startsAt,
+    step,
+    title,
+  ]);
 
+  const restore = useCallback((d: Draft, template = false) => {
+    if (!validRules(d.rules)) return;
+    setTitle(d.title);
+    setEntrantsText(d.entrantsText);
+    setRosterText(d.rosterText);
+    setPreviewSeededEntrants(d.previewSeededEntrants);
+    setSeedingMode(d.seedingMode);
+    change(d.rules);
+    setDirectQualifierNames(d.directQualifierNames);
+    setRoundDate(template ? nextDay(officeDay()) : d.roundDate);
+    queue(template ? false : d.queued);
+  }, []);
+  const draft = useMemo(
+    () => ({
+      title,
+      entrantsText,
+      rosterText,
+      seedingMode,
+      rules,
+      directQualifierNames,
+      roundDate,
+      queued,
+      previewSeededEntrants,
+    }),
+    [
+      title,
+      entrantsText,
+      rosterText,
+      seedingMode,
+      rules,
+      directQualifierNames,
+      roundDate,
+      queued,
+      previewSeededEntrants,
+    ],
+  );
   useEffect(() => {
-    if (initialTemplate) {
-      return;
-    }
-
-    const rememberedTitle = window.localStorage.getItem(LAST_TITLE_STORAGE_KEY);
-    const rememberedEntrants = window.localStorage.getItem(LAST_ENTRANTS_STORAGE_KEY);
-    const rememberedRoster = window.localStorage.getItem(LAST_ROSTER_STORAGE_KEY);
-    const timeout = window.setTimeout(() => {
-      if (rememberedTitle?.trim()) {
-        setTitle(rememberedTitle);
-      }
-
-      if (rememberedEntrants?.trim()) {
-        try {
-          const nextEntrants = parseContendersFromText(rememberedEntrants);
-          setEntrantsText(rememberedEntrants);
-          setPreviewSeededEntrants(nextEntrants);
-        } catch {
-          window.localStorage.removeItem(LAST_ENTRANTS_STORAGE_KEY);
+    const timer = setTimeout(() => {
+      try {
+        saveTemplates(JSON.parse(localStorage.getItem("bw.templates") ?? "[]"));
+        const raw = localStorage.getItem(draftKey);
+        if (raw) {
+          restore(JSON.parse(raw));
+          tell("Draft restored on this device.");
+        } else if (!initialTemplate) {
+          const prior = localStorage.getItem(LAST_ENTRANTS_STORAGE_KEY);
+          if (prior) {
+            setPreviewSeededEntrants(parseContendersFromText(prior));
+            setEntrantsText(prior);
+          }
+          setTitle(localStorage.getItem(LAST_TITLE_STORAGE_KEY) || DEFAULT_TITLE);
+          setRosterText(localStorage.getItem(LAST_ROSTER_STORAGE_KEY) || DEFAULT_ROSTER);
         }
+      } catch {
+        tell("Could not load the local draft.");
+      } finally {
+        setIsStorageReady(true);
       }
-
-      if (rememberedRoster?.trim()) {
-        setRosterText(rememberedRoster);
-      }
-      setIsStorageReady(true);
     }, 0);
-
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [initialTemplate]);
-
+    return () => clearTimeout(timer);
+  }, [draftKey, initialTemplate, restore]);
   useEffect(() => {
-    if (!isStorageReady) {
-      return;
+    if (!isStorageReady) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch {
+      setTimeout(() => tell("Draft could not be saved on this device."), 0);
     }
-
-    window.localStorage.setItem(LAST_TITLE_STORAGE_KEY, title);
-    window.localStorage.setItem(LAST_ENTRANTS_STORAGE_KEY, entrantsText);
-    window.localStorage.setItem(LAST_ROSTER_STORAGE_KEY, rosterText);
-  }, [entrantsText, isStorageReady, rosterText, title]);
-
+  }, [draft, isStorageReady, draftKey]);
+  function saveTemplate() {
+    const items = [draft, ...templates.filter((x) => x.title !== title)].slice(0, 20);
+    if (templates.some((t) => t.title === title) && !confirm("Replace this device’s saved template for " + title + "?"))
+      return;
+    try {
+      localStorage.setItem("bw.templates", JSON.stringify(items));
+      saveTemplates(items);
+      tell("Template saved on this device.");
+    } catch {
+      tell("Unable to save. Check browser storage.");
+    }
+  }
   function syncQualifierNames(nextEntrants: EntrantInput[]) {
     const availableEntrants = new Set(nextEntrants.map((entrant) => contenderName(entrant).toLowerCase()));
-    setDirectQualifierNames((previous) =>
-      previous.filter((name) => availableEntrants.has(name.toLowerCase())),
-    );
+    setDirectQualifierNames((previous) => previous.filter((name) => availableEntrants.has(name.toLowerCase())));
   }
 
   function setEntrantsState(
@@ -428,9 +440,7 @@ export function CreateBracketForm({
       });
       if (nextSuggestion) {
         setPhotoSuggestions((previous) =>
-          previous.map((suggestion) =>
-            suggestionNameKey(suggestion.name) === key ? nextSuggestion : suggestion,
-          ),
+          previous.map((suggestion) => (suggestionNameKey(suggestion.name) === key ? nextSuggestion : suggestion)),
         );
       }
     } catch (error) {
@@ -485,24 +495,16 @@ export function CreateBracketForm({
     setPreviewSeededEntrants(nextMode === "random" ? shufflePreview(entrants) : entrants);
   }
 
-  function handleRoundDateChange(value: string) {
-    const nextWindow = getRoundWindowForLocalDate(value);
-    setRoundDate(value);
-    if (!nextWindow) {
-      return;
-    }
-
-    setStartsAt(nextWindow.startsAt);
-    setEndsAt(nextWindow.endsAt);
-  }
-
   async function handleSubmit(formData: FormData) {
     setError(null);
     const kind: BracketKind = formData.get("kind") === "test" ? "test" : "public";
+    if (step !== 3 || !first || !previewSnapshot) return;
     const payload = {
       title,
       kind,
-      publish: kind === "public",
+      publish: kind === "public" && !queued,
+      queued: kind === "public" && queued,
+      rules,
       entrants,
       directQualifierNames,
       rosterMembers,
@@ -532,7 +534,11 @@ export function CreateBracketForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
+      }).catch(() => null);
+      if (!response) {
+        setError("Connection lost. Check Tournaments before retrying.");
+        return;
+      }
       const result = (await response.json()) as { error?: string; adminUrl?: string };
 
       if (!response.ok || !result.adminUrl) {
@@ -540,9 +546,14 @@ export function CreateBracketForm({
         return;
       }
 
-      window.localStorage.setItem(LAST_TITLE_STORAGE_KEY, title);
-      window.localStorage.setItem(LAST_ENTRANTS_STORAGE_KEY, entrantsText);
-      window.localStorage.setItem(LAST_ROSTER_STORAGE_KEY, rosterText);
+      try {
+        window.localStorage.removeItem(draftKey);
+        window.localStorage.setItem(LAST_TITLE_STORAGE_KEY, title);
+        window.localStorage.setItem(LAST_ENTRANTS_STORAGE_KEY, entrantsText);
+        window.localStorage.setItem(LAST_ROSTER_STORAGE_KEY, rosterText);
+      } catch {
+        /* Optional local history */
+      }
       router.push(result.adminUrl);
     });
   }
@@ -562,7 +573,9 @@ export function CreateBracketForm({
     setIsPhotoLookupLoading(true);
     setPhotoLookupError(null);
     try {
-      const suggestions = await fetchPhotoSuggestions(missingImageEntrants.map(({ entrant }) => contenderName(entrant)));
+      const suggestions = await fetchPhotoSuggestions(
+        missingImageEntrants.map(({ entrant }) => contenderName(entrant)),
+      );
       setPhotoSuggestions(suggestions);
       setManualPhotoUrlByName({});
       setShowPhotoReview(true);
@@ -646,9 +659,7 @@ export function CreateBracketForm({
             </button>
           </>
         ) : (
-          <span className="bw-card-label">
-            {suggestion.status === "error" ? "Error" : "No match"}
-          </span>
+          <span className="bw-card-label">{suggestion.status === "error" ? "Error" : "No match"}</span>
         )}
         <button
           className={secondaryButtonClass}
@@ -680,13 +691,12 @@ export function CreateBracketForm({
 
   const foundPhotoSuggestions = photoSuggestions.filter((suggestion) => suggestion.status === "found");
 
-  const rosterIsUnique =
-    new Set(rosterMembers.map((member) => member.toLowerCase())).size === rosterMembers.length;
+  const rosterIsUnique = new Set(rosterMembers.map((member) => member.toLowerCase())).size === rosterMembers.length;
   const stepProblems = [
     !title.trim()
       ? "Give the tournament a topic."
       : !/^\d{4}-\d{2}-\d{2}$/.test(roundDate) || Number.isNaN(new Date(startsAt).getTime())
-        ? "Pick a date for round one."
+        ? "Check the date and voting hours. Closing time must be after opening."
         : null,
     contenderParse.error ?? (entrants.length < 2 ? "Add at least two contenders." : null),
     rosterMembers.length < 2
@@ -713,12 +723,13 @@ export function CreateBracketForm({
       goToStep(Math.min(step + 1, CREATE_STEPS.length - 1));
     }
   };
-  const firstDayLabel = formatRoundDate(roundDate);
-  const windowLabel = `${formatClock(startsAt)} to ${formatClock(endsAt)}`;
+  const firstDayLabel = formatRoundDate(first ? officeDay(startsAt) : roundDate);
+  const windowLabel = rules.opens + " to " + rules.closes + " ET";
   const previewRoundCount = previewSnapshot?.rounds.length ?? null;
   const lastDayLabel =
-    previewRoundCount && previewRoundCount > 1 ? formatRoundDate(addDays(roundDate, previewRoundCount - 1)) : null;
-
+    previewSnapshot && previewSnapshot.rounds.length > 1
+      ? formatRoundDate(officeDay(previewSnapshot.rounds.at(-1)!.startsAt))
+      : null;
   return (
     <form
       action={handleSubmit}
@@ -763,12 +774,37 @@ export function CreateBracketForm({
           </label>
           <label className="bw-field">
             <span>First round date</span>
-            <input type="date" value={roundDate} onChange={(event) => handleRoundDateChange(event.target.value)} />
+            <input type="date" value={roundDate} onChange={(event) => setRoundDate(event.target.value)} />
             <small>
-              Round one runs {firstDayLabel} from {windowLabel}. Each later round runs the same hours on the next
-              day, one round per day, and closes on its own.
+              Round one runs {firstDayLabel} from {windowLabel}. Dates move forward past excluded days.
             </small>
           </label>
+          <RuleFields rules={rules} change={change} />
+          <label className="bw-check">
+            <input type="checkbox" checked={queued} onChange={(e) => queue(e.target.checked)} /> Queue for automatic
+            launch on the opening date
+          </label>
+          <p className="bw-muted" role="status">
+            {notice || "This draft saves on this device."}
+          </p>
+          {templates.length > 0 && (
+            <label className="bw-field">
+              Load a saved template
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) restore(templates[Number(e.target.value)], true);
+                }}
+              >
+                <option value="">Choose template</option>
+                {templates.map((t, i) => (
+                  <option key={i} value={i}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       ) : null}
 
@@ -804,7 +840,9 @@ export function CreateBracketForm({
                 </button>
               ) : null}
             </div>
-            <small className="bw-muted">Searches Wikimedia and Google Images for any contender without a picture.</small>
+            <small className="bw-muted">
+              Searches Wikimedia and Google Images for any contender without a picture.
+            </small>
             {photoLookupError ? <p className="bw-error-text">{photoLookupError}</p> : null}
             {showPhotoReview ? (
               <div className="bw-photo-lookup-panel">
@@ -866,8 +904,8 @@ export function CreateBracketForm({
               <div className="bw-qualifier-panel">
                 <span className="bw-card-label">Play-in round (optional)</span>
                 <small>
-                  Pick contenders that go straight into the main bracket. Everyone else plays a play-in match first,
-                  and the winners fill the remaining spots.
+                  Pick contenders that go straight into the main bracket. Everyone else plays a play-in match first, and
+                  the winners fill the remaining spots.
                 </small>
                 <div className="bw-qualifier-chips">
                   {entrantNames.map((name) => {
@@ -917,12 +955,24 @@ export function CreateBracketForm({
               </div>
               <p className="bw-muted">
                 {seedingMode === "manual"
-                  ? "Seed 1 meets the lowest seed. Move contenders up or down to set the order."
+                  ? "Drag to reorder or use Up and Down. Seed 1 meets the lowest seed."
                   : "This shuffled order is the one that will be used. Reshuffle until you like it."}
               </p>
               <div className="bw-seed-list">
                 {(seedingMode === "manual" ? entrants : previewSeededEntrants).map((entrant, index, list) => (
-                  <div className="bw-seed-item" key={`${contenderName(entrant)}-${index}`}>
+                  <div
+                    className="bw-seed-item"
+                    draggable={seedingMode === "manual"}
+                    onDragStart={(e) => e.dataTransfer.setData("application/x-seed", String(index))}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const from = e.dataTransfer.getData("application/x-seed");
+                      if (seedingMode === "manual" && from && Number(from) < entrants.length)
+                        updateEntrants(moveContenders(entrants, Number(from), index));
+                    }}
+                    key={`${contenderName(entrant)}-${index}`}
+                  >
                     <strong>#{index + 1}</strong>
                     <span>{contenderName(entrant)}</span>
                     {seedingMode === "manual" ? (
@@ -956,6 +1006,27 @@ export function CreateBracketForm({
       {step === 2 ? (
         <div className="bw-card">
           <div className="bw-card-title">Players</div>
+          {office.directory.length > 0 && (
+            <div className="bw-tools">
+              {["", ...new Set(office.directory.map((p) => p.group).filter(Boolean))].map((group) => (
+                <button
+                  type="button"
+                  className="bw-btn bw-btn-outline"
+                  key={group}
+                  onClick={() =>
+                    setRosterText(
+                      office.directory
+                        .filter((p) => !group || p.group === group)
+                        .map((p) => p.name)
+                        .join("\n"),
+                    )
+                  }
+                >
+                  Use {group || "whole directory"}
+                </button>
+              ))}
+            </div>
+          )}
           <label className="bw-field">
             <span>Who can vote, one name per line</span>
             <textarea
@@ -1025,9 +1096,41 @@ export function CreateBracketForm({
               </ul>
             </div>
           ) : null}
+          {previewSnapshot && (
+            <details className="bw-preview">
+              <summary>Try player view</summary>
+              <p>Practice picks stay here. Open the game as a test for the full sign-in experience.</p>
+              {previewSnapshot.rounds[0].matchups
+                .filter((m) => m.entrantA && m.entrantB)
+                .map((m) => (
+                  <div className="bw-vote-cards" key={m.id}>
+                    {[m.entrantA!, m.entrantB!].map((e) => (
+                      <button
+                        key={e.id}
+                        type="button"
+                        className={"bw-vote-card " + (trial[m.id] === e.id ? "voted-win" : "")}
+                        aria-pressed={trial[m.id] === e.id}
+                        onClick={() => pick({ ...trial, [m.id]: e.id })}
+                      >
+                        <span className="bw-vote-card-name">{e.name}</span>
+                        <span>{trial[m.id] === e.id ? "✓ Picked" : "Tap to vote"}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+            </details>
+          )}
+          <button type="button" className="bw-btn bw-btn-outline" onClick={saveTemplate}>
+            Save as template
+          </button>
+          <p role="status" className="bw-muted">
+            {notice}
+          </p>
           <p className="bw-muted">
-            Launch puts it on /voting straight away, replacing whatever is showing there now. A test stays private:
-            only people signed in to admin can vote, using its test link.
+            {queued
+              ? "This game will go on /voting at its scheduled start."
+              : "Launching replaces the tournament on /voting immediately."}{" "}
+            Tests stay private.
           </p>
         </div>
       ) : null}
@@ -1049,14 +1152,20 @@ export function CreateBracketForm({
           <>
             <button
               className="bw-btn bw-btn-lime bw-launch-button"
-              disabled={isPending}
+              disabled={isPending || !previewSnapshot || isPreviewLoading}
               name="kind"
               type="submit"
               value="public"
             >
-              {isPending ? "Launching..." : "Launch and put on /voting"}
+              {isPending ? "Saving…" : queued ? "Queue tournament" : "Launch and put on /voting"}
             </button>
-            <button className="bw-btn bw-btn-outline" disabled={isPending} name="kind" type="submit" value="test">
+            <button
+              className="bw-btn bw-btn-outline"
+              disabled={isPending || !previewSnapshot || isPreviewLoading}
+              name="kind"
+              type="submit"
+              value="test"
+            >
               {isPending ? "Creating test..." : "Create as test instead"}
             </button>
           </>
