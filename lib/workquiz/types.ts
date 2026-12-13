@@ -408,6 +408,7 @@ export interface PublicBracketSnapshotRosterStatus {
 }
 
 export interface PublicBracketSnapshot {
+  run: string;
   prediction?: string | null;
   correctPredictions?: number;
   suggestion?: string | null;

@@ -60,7 +60,7 @@ export default function LandingPageClient({ initial, office, pastTopics }: Landi
     let pending = false;
     const controller = new AbortController();
     async function check() {
-      if (pending) return;
+      if (pending || !navigator.onLine) return;
       pending = true;
       try {
         const response = await fetch("/api/status?live=1&card=1", { cache: "no-store", signal: controller.signal });
@@ -75,13 +75,6 @@ export default function LandingPageClient({ initial, office, pastTopics }: Landi
 
     // Hidden tabs skip polling entirely; we re-check the moment the user
     // returns so the banner never looks stale.
-    const id = card?.next
-      ? window.setInterval(() => {
-          if (document.visibilityState === "visible") {
-            void check();
-          }
-        }, 60000)
-      : undefined;
     const deadline =
       card?.next && Date.parse(card.next) > Date.now() && Date.parse(card.next) - Date.now() < 2147482000
         ? window.setTimeout(
@@ -98,15 +91,18 @@ export default function LandingPageClient({ initial, office, pastTopics }: Landi
       }
     };
 
+    const id = window.setInterval(onVisible, card?.next || card?.phase === "tiebreaker" ? 60000 : 900000);
+    window.addEventListener("online", onVisible);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       controller.abort();
+      window.removeEventListener("online", onVisible);
       window.clearInterval(id);
       window.clearTimeout(deadline);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [card?.next]);
+  }, [card?.next, card?.phase]);
 
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>(".reveal");

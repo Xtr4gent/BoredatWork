@@ -9,6 +9,8 @@ import {
   createBracket,
   markBracketAsCurrentPublic,
   ballotKey,
+  canPredict,
+  restartBracket,
   adminScope,
 } from "@/lib/workquiz/bracket";
 import {
@@ -86,7 +88,7 @@ test("sudden death keeps old votes and rejects a stale click, first new vote dec
   bracket.rules = { ...standard, ties: "sudden" };
   bracket.voterBindings = { test: bracket.rosterMembers[0].id };
   const r = bracket.rounds[0];
-  r.endsAt = new Date(Date.now() - 5000).toISOString();
+  r.endsAt = new Date(Date.now() - 10 * 60000).toISOString();
   const m = r.matchups[0];
   for (const [i, e] of bracket.entrants.entries())
     m.votes.push({
@@ -95,7 +97,9 @@ test("sudden death keeps old votes and rejects a stale click, first new vote dec
       entrantId: e.id,
       createdAt: r.startsAt,
     });
-  advanceBracket(bracket);
+  const checkedAt = new Date();
+  advanceBracket(bracket, checkedAt);
+  assert.equal(Date.parse(r.endsAt), checkedAt.getTime() + 300000);
   assert.equal(r.overtime, true);
   assert.equal(m.tiedVotes?.length, 2);
   assert.equal(m.status, "live");
@@ -174,3 +178,72 @@ test(
     assert.notEqual(clone.publicToken, current.publicToken);
   },
 );
+test("early closure locks predictions and restarting clears them for a new run", async () => {
+  await writeStore({ brackets: [] });
+  const { bracket } = await createBracket({ ...base, ...future() });
+  const id = bracket.rosterMembers[0].id;
+  const first = bracket.rounds[0];
+  assert(canPredict(bracket, id));
+  assert(!canPredict(bracket, id, Date.parse(first.endsAt)));
+  for (const status of ["closed", "tiebreaker"] as const) {
+    first.status = status;
+    assert(!canPredict(bracket, id));
+  }
+  first.status = "live";
+  assert(canPredict(bracket, id));
+  first.matchups[0].votes.push({
+    id: "vote",
+    rosterMemberId: id,
+    entrantId: bracket.entrants[0].id,
+    createdAt: first.startsAt,
+  });
+  assert(!canPredict(bracket, id));
+  first.matchups[0].votes = [];
+  first.status = "upcoming";
+  bracket.predictions = { [id]: bracket.entrants[0].id };
+  assert(!canPredict(bracket, id));
+  const before = buildPublicSnapshot(bracket, { rosterMemberId: id });
+  restartBracket(bracket);
+  const after = buildPublicSnapshot(bracket, { rosterMemberId: id });
+  assert.notEqual(before.run, after.run);
+  assert.equal(after.prediction, null);
+  assert(canPredict(bracket, id));
+});
+test("restores use new player identities throughout the game", async () => {
+  await writeStore({ brackets: [] });
+  const { bracket } = await createBracket({ ...base, ...future() });
+  const [red, blue] = bracket.rosterMembers.map((m) => m.id);
+  const first = bracket.rounds[0],
+    match = first.matchups[0];
+  const vote = {
+    id: "vote",
+    rosterMemberId: red,
+    entrantId: bracket.entrants[0].id,
+    createdAt: first.startsAt,
+  };
+  match.votes = [vote];
+  match.tiedVotes = [{ ...vote, id: "previous" }];
+  first.closeRoster = { memberIds: [red, blue], awayIds: [blue] };
+  bracket.voterBindings = { browser: red };
+  bracket.memberClaims = { [red]: "registration" };
+  bracket.predictions = { [red]: vote.entrantId };
+  bracket.suggestions = { [blue]: "Chips" };
+  bracket.voterEvents = [
+    { id: "event", type: "claim", at: first.startsAt, rosterMemberId: red, client: null },
+  ];
+  const original = structuredClone(bracket);
+  await restorePrivateCopy(bracket);
+  assert.deepEqual(bracket, original);
+  const clone = (await readStore()).brackets.find((g) => g.kind === "test")!;
+  const [a, b] = clone.rosterMembers.map((m) => m.id);
+  assert(!JSON.stringify(clone).includes(red));
+  assert(!JSON.stringify(clone).includes(blue));
+  assert.deepEqual(clone.voterBindings, {});
+  assert.equal(clone.memberClaims, undefined);
+  assert.deepEqual(clone.rounds[0].closeRoster, { memberIds: [a, b], awayIds: [b] });
+  assert.equal(clone.rounds[0].matchups[0].votes[0].rosterMemberId, a);
+  assert.equal(clone.rounds[0].matchups[0].tiedVotes?.[0].rosterMemberId, a);
+  assert.equal(clone.voterEvents?.[0].rosterMemberId, a);
+  assert.equal(clone.predictions?.[a], vote.entrantId);
+  assert.equal(clone.suggestions?.[b], "Chips");
+});

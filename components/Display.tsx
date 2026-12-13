@@ -30,7 +30,9 @@ export function Display({
     const refresh = () => {
       if (!document.hidden && navigator.onLine) router.refresh();
     };
-    const id = phase === "live" ? setInterval(refresh, 15000) : undefined;
+    const delay = phase === "live" ? 15000 : phase === "tiebreaker" ? 30000 : 900000;
+    const id = setInterval(refresh, delay);
+    window.addEventListener("online", refresh);
     let timer: number;
     function check() {
       if (!at || phase !== "upcoming") return;
@@ -41,6 +43,7 @@ export function Display({
     check();
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      window.removeEventListener("online", refresh);
       clearInterval(id);
       clearTimeout(timer);
       clearTimeout(init);

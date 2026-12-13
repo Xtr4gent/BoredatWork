@@ -732,7 +732,7 @@ function automaticTie(game: BracketRecord, round: RoundRecord, now: Date) {
     logAction(game, "Sudden death · " + round.label);
     round.overtime = true;
     round.status = "live";
-    round.endsAt = new Date(Date.parse(round.endsAt) + 5 * 60000).toISOString();
+    round.endsAt = new Date(now.getTime() + 5 * 60000).toISOString();
     round.label += " · Sudden death";
     for (const m of tied) {
       m.id = hashValue("runoff:" + m.id).slice(0, 24);
@@ -1916,6 +1916,20 @@ export function buildSnapshot(
   };
 }
 
+export function gameRun(game: BracketRecord) {
+  return hashValue("run:" + game.id + ":" + game.rounds[0]?.id).slice(0, 20);
+}
+
+export function canPredict(game: BracketRecord, memberId: string, now = Date.now()) {
+  const first = game.rounds[0];
+  if (!first || game.status !== "live" || game.predictions?.[memberId] || first.overtime ||
+      (first.status !== "upcoming" && first.status !== "live") || now >= Date.parse(first.endsAt)) {
+    return false;
+  }
+  const aliases = buildRosterAliasMap(game).get(memberId) ?? new Set([memberId]);
+  return !first.matchups.some((match) => match.votes.some((vote) => aliases.has(vote.rosterMemberId)));
+}
+
 export function buildPublicSnapshot(
   bracket: BracketRecord,
   options?: {
@@ -2052,6 +2066,7 @@ export function buildPublicSnapshot(
     currentRoundNumber: currentRoundRecord?.number ?? null,
     currentRoundUniqueVoters,
     totalVotes,
+    run: gameRun(bracket),
     selectedRosterMemberName: rosterMemberName,
     selectedRosterMemberAway: viewerAway,
     ...(rosterMemberId
@@ -2060,9 +2075,9 @@ export function buildPublicSnapshot(
           suggestion: bracket.suggestions?.[rosterMemberId] ?? null,
         }
       : {}),
-    ...(bracket.status === "completed"
+    ...(bracket.status === "completed" && bracket.predictions
       ? {
-          correctPredictions: Object.values(bracket.predictions ?? {}).filter(
+          correctPredictions: Object.values(bracket.predictions).filter(
             (id) => id === bracket.rounds.at(-1)?.matchups[0]?.winnerEntrantId,
           ).length,
         }

@@ -1,7 +1,7 @@
 import { getBrowserToken } from "@/lib/workquiz/auth";
 import { rosterMemberIdForBrowser } from "@/lib/workquiz/voter";
 import { updateStore } from "@/lib/workquiz/store";
-import { buildPublicSnapshot } from "@/lib/workquiz/bracket";
+import { buildPublicSnapshot, canPredict, gameRun } from "@/lib/workquiz/bracket";
 
 export async function POST(req: Request) {
   const input = await req.json().catch(() => null);
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const game = store.brackets.find(
       (g) => g.isCurrentPublic && g.kind !== "test" && g.id === input.id && g.status !== "disabled",
     );
-    if (!game) return store;
+    if (!game || input.run !== gameRun(game)) return store;
     const id = rosterMemberIdForBrowser(game, token);
     if (!id || !game.rosterMembers.some((m) => m.id === id && !m.away)) return store;
     if (input.action === "suggest") {
@@ -27,16 +27,7 @@ export async function POST(req: Request) {
       game.suggestions[id] = input.value.trim();
     } else if (input.action === "predict") {
       const pick = game.entrants.find((e) => e.name === input.value);
-      const first = game.rounds[0];
-      if (
-        !pick ||
-        game.predictions?.[id] ||
-        game.status !== "live" ||
-        first.overtime ||
-        Date.now() >= Date.parse(first.endsAt) ||
-        first.matchups.some((m) => m.votes.some((v) => v.rosterMemberId === id))
-      )
-        return store;
+      if (!pick || !canPredict(game, id)) return store;
       game.predictions ??= {};
       game.predictions[id] = pick.id;
     } else return store;

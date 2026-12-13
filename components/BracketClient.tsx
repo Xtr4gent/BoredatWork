@@ -2558,7 +2558,16 @@ export function BracketClient(props: BracketClientProps) {
 
         {error ? <p className="bw-error-text">{error}</p> : null}
         {isPublicSnapshot(snapshot) && (
-          <PlayerTools key={snapshot.id + snapshot.selectedRosterMemberName} game={snapshot} />
+          <PlayerTools
+            key={snapshot.run + snapshot.selectedRosterMemberName}
+            game={snapshot}
+            onSaved={(data) => setSnapshot((current) =>
+              isPublicSnapshot(current) && current.run === snapshot.run &&
+              current.selectedRosterMemberName === snapshot.selectedRosterMemberName
+                ? { ...current, ...data }
+                : current
+            )}
+          />
         )}
         {isPublicSnapshot(snapshot) && snapshot.selectedRosterMemberAway ? (
           <p className="bw-away-note" role="status">

@@ -30,13 +30,18 @@ function poster(title: string, winner: string, votes: number) {
   link.download = "champion.png";
   link.click();
 }
-export function PlayerTools({ game }: { game: Game }) {
+export function PlayerTools({
+  game,
+  onSaved,
+}: {
+  game: Game;
+  onSaved?: (data: Pick<Game, "prediction" | "suggestion">) => void;
+}) {
   const [notice, set] = useState(""),
     [saving, pending] = useState(false);
-  const [saved, remember] = useState<{ prediction?: string; suggestion?: string }>({});
   const [idea, edit] = useState("");
   const winner = game.rounds.at(-1)?.matchups[0]?.winnerName;
-  const prediction = saved.prediction ?? game.prediction;
+  const prediction = game.prediction;
   const picks = game.rounds.flatMap((r) =>
     r.matchups.flatMap((m) => {
       const side = m.voteState.votedSide;
@@ -45,6 +50,7 @@ export function PlayerTools({ game }: { game: Game }) {
     }),
   );
   const canPlay =
+    !!onSaved &&
     !!game.selectedRosterMemberName &&
     !game.selectedRosterMemberAway &&
     game.kind === "public" &&
@@ -56,11 +62,11 @@ export function PlayerTools({ game }: { game: Game }) {
       const res = await fetch("/api/player", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: game.id, action, value }),
+        body: JSON.stringify({ id: game.id, run: game.run, action, value }),
       });
       const data = await res.json();
       if (!res.ok) return set(data.error);
-      remember(data);
+      onSaved?.({ prediction: data.prediction, suggestion: data.suggestion });
       set(action === "predict" ? "Prediction locked in." : "Suggestion sent to the host.");
       edit("");
     } catch {
@@ -75,10 +81,12 @@ export function PlayerTools({ game }: { game: Game }) {
         <div className="bw-winner">
           <span className="eyebrow">Champion</span>
           <h2>{winner}</h2>
-          <p>
-            {game.correctPredictions ?? 0} correct predictions{" "}
-            {prediction === winner ? "· You called it!" : ""}
-          </p>
+          {game.correctPredictions !== undefined && (
+            <p>
+              {game.correctPredictions} correct {game.correctPredictions === 1 ? "prediction" : "predictions"}{" "}
+              {prediction === winner ? "· You called it!" : ""}
+            </p>
+          )}
           <button
             type="button"
             className="bw-btn bw-btn-outline"
@@ -145,7 +153,7 @@ export function PlayerTools({ game }: { game: Game }) {
         <details>
           <summary>Suggest a topic or contenders</summary>
           <p className="bw-muted">
-            {saved.suggestion ?? game.suggestion ?? "Your idea goes to the host. You can replace it here."}
+            {game.suggestion ?? "Your idea goes to the host. You can replace it here."}
           </p>
           <div className="bw-tools">
             <input
