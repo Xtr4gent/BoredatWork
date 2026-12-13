@@ -1,3 +1,4 @@
+import { validRules, type Rules } from "@/lib/workquiz/office";
 import { NextResponse } from "next/server";
 
 import { buildPreviewSnapshot } from "@/lib/workquiz/bracket";
@@ -7,6 +8,8 @@ import { normalizeContenderInputs, parseContendersFromText } from "@/lib/workqui
 
 export async function POST(request: Request) {
   const body = (await request.json()) as {
+    rules?: Rules;
+    queued?: boolean;
     title?: string;
     entrants?: EntrantInput[];
     directQualifierNames?: string[];
@@ -39,10 +42,7 @@ export async function POST(request: Request) {
   }
 
   if (entrants.length < 2) {
-    return NextResponse.json(
-      { error: "Add at least two entrants to preview the bracket." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Add at least two entrants to preview the bracket." }, { status: 400 });
   }
 
   if (rosterMembers.length < 2) {
@@ -53,12 +53,19 @@ export async function POST(request: Request) {
   }
 
   if (new Set(rosterMembers.map((member) => member.toLowerCase())).size !== rosterMembers.length) {
-    return NextResponse.json(
-      { error: "Roster names must be unique." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "Roster names must be unique." }, { status: 400 });
   }
 
+  if (
+    body.rules &&
+    (!validRules(body.rules) ||
+      !body.startsAt ||
+      !body.endsAt ||
+      !Number.isFinite(Date.parse(body.startsAt)) ||
+      !Number.isFinite(Date.parse(body.endsAt)))
+  ) {
+    return NextResponse.json({ error: "Check the schedule and opening hours." }, { status: 400 });
+  }
   if (body.endsAt && new Date(body.endsAt).getTime() <= new Date(body.startsAt ?? "").getTime()) {
     return NextResponse.json(
       { error: "Round one end time must be later than the start time." },
@@ -66,18 +73,31 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json(
-    buildPreviewSnapshot({
-      title: body.title.trim(),
-      entrants,
-      directQualifierNames: body.directQualifierNames,
-      rosterMembers,
-      seededEntrants,
-      seedingMode: body.seedingMode ?? "manual",
-      startsAt: body.startsAt ?? new Date().toISOString(),
-      endsAt: body.endsAt,
-      totalPlayers: rosterMembers.length,
-      roundDurationHours: body.roundDurationHours ?? DEFAULT_ROUND_DURATION_HOURS,
-    }),
-  );
+  try {
+    return NextResponse.json(
+      buildPreviewSnapshot({
+        rules: body.rules,
+        title: body.title.trim(),
+        entrants,
+        directQualifierNames: body.directQualifierNames,
+        rosterMembers,
+        seededEntrants,
+        seedingMode: body.seedingMode ?? "manual",
+        startsAt: body.startsAt ?? new Date().toISOString(),
+        endsAt: body.endsAt,
+        totalPlayers: rosterMembers.length,
+        roundDurationHours: body.roundDurationHours ?? DEFAULT_ROUND_DURATION_HOURS,
+      }),
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    return NextResponse.json(
+      {
+        error: /^(That overlaps|Queue a future|Check the date|Choose a time)/.test(message)
+          ? message
+          : "Check the tournament details and try again.",
+      },
+      { status: 400 },
+    );
+  }
 }

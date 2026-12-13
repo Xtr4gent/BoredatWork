@@ -1,3 +1,4 @@
+import {Preferences} from "@/components/Preferences";
 import type { Metadata } from "next";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/syne";
@@ -15,7 +16,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-CA">
-      <body>{children}</body>
+      <body>{children}<Preferences/></body>
     </html>
   );
 }

@@ -65,7 +65,7 @@ export function buildMissedVotes(
 
       const equivalentIds = rosterAliases.get(memberId) ?? new Set([memberId]);
       const votesCast = votingMatchups.filter((matchup) =>
-        matchup.votes.some((vote) => equivalentIds.has(vote.rosterMemberId)),
+        (matchup.tiedVotes??matchup.votes).some((vote) => equivalentIds.has(vote.rosterMemberId)),
       ).length;
       const finished = votesCast === votingMatchups.length;
 

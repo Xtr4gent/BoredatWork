@@ -1,14 +1,13 @@
+import { readStore } from "@/lib/workquiz/store";
+import { defaults } from "@/lib/workquiz/office";
 import { AdminTopNav } from "@/components/AdminTopNav";
 import { CreateBracketForm } from "@/components/CreateBracketForm";
 import { findBracketById } from "@/lib/workquiz/bracket";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewTournamentPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ template?: string }>;
-}) {
+export default async function NewTournamentPage({ searchParams }: { searchParams: Promise<{ template?: string }> }) {
+  const { office = defaults } = await readStore("metadata");
   const { template } = await searchParams;
   const templateBracket = template ? await findBracketById(template) : null;
 
@@ -25,9 +24,11 @@ export default async function NewTournamentPage({
                 : "Set up a fresh bracket."}
             </p>
             <CreateBracketForm
+              office={office}
               initialTemplate={
                 templateBracket
                   ? {
+                      rules: templateBracket.rules,
                       title: templateBracket.title,
                       entrants: templateBracket.entrants.map((entrant) => ({
                         name: entrant.name,

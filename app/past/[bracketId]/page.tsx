@@ -1,3 +1,5 @@
+import {getBrowserToken} from "@/lib/workquiz/auth";
+import {rosterMemberIdForBrowser} from "@/lib/workquiz/voter";
 import { notFound } from "next/navigation";
 
 import { BracketClient } from "@/components/BracketClient";
@@ -21,7 +23,8 @@ export default async function PastBracketPage({
     notFound();
   }
 
-  const snapshot = buildPublicSnapshot(bracket);
+  const browser=await getBrowserToken();
+  const snapshot = buildPublicSnapshot(bracket,{rosterMemberId:browser?rosterMemberIdForBrowser(bracket,browser):null});
   snapshot.rosterMembers = [];
 
   return <BracketClient initialSnapshot={snapshot} mode="history" token={bracket.publicToken} />;

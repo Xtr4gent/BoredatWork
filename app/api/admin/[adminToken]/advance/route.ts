@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { adminScope, advanceBracket, buildAdminSnapshot, matchesAdminKey } from "@/lib/workquiz/bracket";
+import { adminScope, logAction, advanceBracket, buildAdminSnapshot, matchesAdminKey } from "@/lib/workquiz/bracket";
 import { publish } from "@/lib/workquiz/realtime";
 import { schedulePendingRoundStartPings } from "@/lib/workquiz/round-start-ping";
 import { updateStore } from "@/lib/workquiz/store";
@@ -19,7 +19,9 @@ export async function POST(
     }
 
     const liveRound = mutable.rounds.find((round) => round.status === "live");
+    if(liveRound && mutable.rules?.ties==="sudden") liveRound.endsAt=new Date().toISOString();
     const nextMoment = liveRound ? new Date(new Date(liveRound.endsAt).getTime() + 1000) : new Date();
+    if(liveRound)logAction(mutable,"Ended "+liveRound.label+" early");
     advanceBracket(mutable, nextMoment);
     updatedBracketPublicToken = mutable.publicToken;
     return store;

@@ -1,3 +1,4 @@
+import { calendar, nextDay, officeDay } from "./office";
 import { nanoid } from "nanoid";
 
 import {
@@ -148,6 +149,9 @@ export async function listAdminTournaments(): Promise<AdminTournamentSummary[]> 
         title: bracket.title,
         kind: bracketKind(bracket),
         status: adminTournamentStatus(bracket),
+        queued:bracket.queued,
+        ties:bracket.rounds.flatMap(r=>r.matchups).filter(m=>m.status==="needs_tiebreaker").length,
+        deadline:bracket.rounds.find(r=>r.status==="live")?.endsAt,
         isOnVoting: Boolean(bracket.isCurrentPublic) && bracket.status !== "disabled",
         createdAt: bracket.createdAt,
         startsAt: bracket.rounds[0]?.startsAt ?? null,
@@ -217,7 +221,7 @@ function buildRoundsForBracket(
   if (!hasManualQualifiers) {
     const bracketSize = nextPowerOfTwo(bracket.entrants.length);
     const totalRounds = Math.log2(bracketSize);
-    const roundSchedule = parseSchedule(startsAt, roundDurationHours, totalRounds, endsAt);
+    const roundSchedule = bracket.rules ? calendar(officeDay(startsAt), bracket.rules, totalRounds) : parseSchedule(startsAt, roundDurationHours, totalRounds, endsAt);
     const seedToEntrant = new Map(bracket.entrants.map((entrant) => [entrant.seed, entrant]));
 
     const rounds: RoundRecord[] = Array.from({ length: totalRounds }, (_, index) => ({
@@ -277,7 +281,7 @@ function buildRoundsForBracket(
   const mainBracketSize = nextPowerOfTwo(Math.max(2, mainEntrantCount));
   const mainRounds = Math.log2(mainBracketSize);
   const totalRounds = mainRounds + 1;
-  const roundSchedule = parseSchedule(startsAt, roundDurationHours, totalRounds, endsAt);
+  const roundSchedule = bracket.rules ? calendar(officeDay(startsAt), bracket.rules, totalRounds) : parseSchedule(startsAt, roundDurationHours, totalRounds, endsAt);
 
   const rounds: RoundRecord[] = Array.from({ length: totalRounds }, (_, index) => ({
     id: nanoid(),
@@ -414,7 +418,8 @@ function buildRosterAliasMap(bracket: BracketRecord) {
 }
 
 function voteCounts(matchup: MatchupRecord) {
-  return matchup.votes.reduce<Record<string, number>>((counts, vote) => {
+  const votes=matchup.tiedVotes?[...matchup.tiedVotes,...matchup.votes]:matchup.votes;
+  return votes.reduce<Record<string, number>>((counts, vote) => {
     counts[vote.entrantId] = (counts[vote.entrantId] ?? 0) + 1;
     return counts;
   }, {});
@@ -503,6 +508,8 @@ export async function createBracket(input: CreateBracketInput) {
   const bracket: BracketRecord = {
     id: nanoid(),
     kind: input.kind ?? "public",
+    rules: input.rules,
+    queued: input.queued || undefined,
     title: input.title.trim(),
     slug: slugify(input.title) || `bracket-${nanoid(6)}`,
     status: "live",
@@ -536,10 +543,27 @@ export async function createBracket(input: CreateBracketInput) {
     }
   }
 
-  await updateStore((store) => ({
-    ...store,
-    brackets: [...store.brackets, bracket],
-  }));
+  await updateStore((store) => {
+    if (bracket.queued) {
+      const first = bracket.rounds[0].startsAt;
+      const last = bracket.rounds.at(-1)!.endsAt;
+      if (!bracket.rules || bracket.kind === "test" || Date.parse(first) <= Date.now())
+        throw new Error("Queue a future public tournament.");
+      if (
+        store.brackets.some(
+          (g) =>
+            (g.queued || g.isCurrentPublic) &&
+            g.status === "live" &&
+            g.rounds[0].startsAt < last &&
+            g.rounds.at(-1)!.endsAt > first,
+        )
+      )
+        throw new Error("That overlaps another scheduled tournament. Choose a later date.");
+    }
+    const away = new Set(store.office?.directory.filter((p) => p.away).map((p) => p.name.toLowerCase()));
+    for (const member of bracket.rosterMembers) if (away.has(member.name.toLowerCase())) member.away = true;
+    return { ...store, brackets: [...store.brackets, bracket] };
+  });
 
   publish(bracket.publicToken, { type: "created" });
 
@@ -688,14 +712,45 @@ function resetBlockedRound(round: RoundRecord, nowIso: string) {
   }
 }
 
+export function logAction(game: BracketRecord, text: string) {
+  game.activity = [...(game.activity ?? []), { at: new Date().toISOString(), text }].slice(-80);
+}
+function automaticTie(game: BracketRecord, round: RoundRecord, now: Date) {
+  if (round.status !== "tiebreaker" || !game.rules || game.rules.ties === "manual" || round.overtime) return;
+  const tied = round.matchups.filter((m) => m.status === "needs_tiebreaker" && !m.winnerEntrantId);
+  if (!tied.length) return;
+  if (game.rules.ties === "random") {
+    logAction(game, "Random draw · " + round.label);
+    for (const m of tied) {
+      // Derive a stable coin flip from the random match ID so concurrent reads agree.
+      m.winnerEntrantId = parseInt(hashValue("draw:" + m.id)[0], 16) % 2 ? m.entrantAId : m.entrantBId;
+      m.updatedAt = now.toISOString();
+    }
+  } else {
+    // Preserve the original tied ballots. Each new matchup has a fresh ballot key.
+    settleRoundAfterTieResolution(game, round.number - 1, now.toISOString());
+    logAction(game, "Sudden death · " + round.label);
+    round.overtime = true;
+    round.status = "live";
+    round.endsAt = new Date(Date.parse(round.endsAt) + 5 * 60000).toISOString();
+    round.label += " · Sudden death";
+    for (const m of tied) {
+      m.id = hashValue("runoff:" + m.id).slice(0, 24);
+      m.tiedVotes = m.votes;
+      m.votes = [];
+      m.status = "live";
+    }
+  }
+}
 export function advanceBracket(bracket: BracketRecord, now = new Date()) {
-  if (bracket.status === "disabled") {
+  if (bracket.status === "disabled" || bracket.queued) {
     return;
   }
 
   const nowIso = now.toISOString();
   resolveAutomaticWinners(bracket);
   repairUnresolvedTieStates(bracket, now, nowIso);
+  for(const round of bracket.rounds) automaticTie(bracket,round,now);
   for (let roundIndex = 0; roundIndex < bracket.rounds.length; roundIndex += 1) {
     const round = bracket.rounds[roundIndex];
     if (round.status !== "tiebreaker") {
@@ -779,6 +834,8 @@ export function advanceBracket(bracket: BracketRecord, now = new Date()) {
 
     if (needsTieBreaker) {
       round.status = "tiebreaker";
+      automaticTie(bracket,round,now);
+      if (round.status==="tiebreaker" && settleRoundAfterTieResolution(bracket, roundIndex,nowIso)) round.status="closed";
       continue;
     }
 
@@ -824,23 +881,50 @@ function advanceEligibleBrackets(store: StoreShape, now: Date) {
 
 /** Only consider due games. Re-select under the row lock so a concurrent
  * claim or vote cannot be overwritten by the earlier read. */
-export async function advanceReadyBrackets(
-  now = new Date(),
-  options?: { beforeLockedWrite?: () => Promise<void> },
-) {
+export async function advanceReadyBrackets(now = new Date(), options?: { beforeLockedWrite?: () => Promise<void> }) {
   const scope = { due: now };
   const games = (await readStore(scope)).brackets;
-  if (!games.some((game) => {
-    const due = nextTransition(game);
-    return due && Date.parse(due) <= now.getTime();
-  })) return games;
+  if (
+    !games.some((game) => {
+      const due = nextTransition(game);
+      return due && Date.parse(due) <= now.getTime();
+    })
+  )
+    return games;
 
   await options?.beforeLockedWrite?.();
   let changedTokens: string[] = [];
-  const saved = await updateStore((store) => {
-    changedTokens = advanceEligibleBrackets(store, now);
-    return store;
-  }, scope);
+  // Only switching the public page needs the full store lock.
+  const switching = games.some((g) => g.queued && Date.parse(g.rounds[0].startsAt) <= now.getTime());
+  const saved = await updateStore(
+    (store) => {
+      const waiting = switching
+        ? store.brackets.filter(
+            (g) => g.queued && g.status === "live" && Date.parse(g.rounds[0].startsAt) <= now.getTime(),
+          )
+        : [];
+      changedTokens = advanceEligibleBrackets({ brackets: store.brackets.filter((g) => !g.queued) }, now);
+      for (const game of waiting) {
+        const old = selectCurrentPublicBracket(store.brackets);
+        if ((old?.status === "live" || Date.parse(game.rounds[0].endsAt) <= now.getTime()) && game.rules) {
+          const dates = calendar(nextDay(officeDay(now)), game.rules, game.rounds.length);
+          game.rounds.forEach((r, i) => Object.assign(r, dates[i]));
+        } else {
+          if (old) {
+            old.isCurrentPublic = false;
+            changedTokens.push(old.publicToken);
+          }
+          logAction(game, "Scheduled launch");
+          game.queued = false;
+          game.isCurrentPublic = true;
+          advanceBracket(game, now);
+        }
+        changedTokens.push(game.publicToken);
+      }
+      return store;
+    },
+    switching ? "all" : scope,
+  );
 
   for (const publicToken of changedTokens) publish(publicToken, { type: "advanced" });
   if (changedTokens.length) schedulePendingRoundStartPings();
@@ -1164,6 +1248,15 @@ export async function castVote(params: {
       ...(params.client ? { client: params.client } : {}),
     });
     matchup.updatedAt = new Date().toISOString();
+    if (liveRound.overtime && matchup.tiedVotes) {
+      matchup.status = "closed";
+      matchup.winnerEntrantId = entrantId;
+      setNextRoundParticipant(bracket, liveRound.number - 1, matchup.slot, entrantId);
+      if (roundIsResolved(liveRound)) {
+        liveRound.endsAt = matchup.updatedAt;
+        advanceBracket(bracket);
+      }
+    }
     updatedBracketId = bracket.id;
 
     return store;
@@ -1236,10 +1329,25 @@ export function restartBracket(bracket: BracketRecord, now = new Date()) {
 
   bracket.status = "live";
   bracket.voterBindings = {};
+  delete bracket.predictions;
   clearReleasedClaims(bracket);
   recordVoterEvent(bracket, { type: "reset_all", rosterMemberId: null, client: null, note: "Bracket restarted" });
 
   if (isDailyWindow) {
+    if (bracket.rules) {
+      let day = officeDay(first.startsAt);
+      if (day < officeDay(now)) day = officeDay(now);
+      let [window] = calendar(day, bracket.rules, 1);
+      if (Date.parse(window.endsAt) <= nowMs) [window] = calendar(nextDay(day), bracket.rules, 1);
+      bracket.rounds = buildRoundsForBracket(
+        bracket,
+        window.startsAt,
+        bracket.roundDurationHours,
+        window.endsAt,
+        nowMs,
+      );
+      return;
+    }
     // First window that ends strictly after now: at exactly 8 PM today's
     // window has already closed, so tomorrow's is used.
     const daysForward = nowMs < originalEnd ? 0 : Math.floor((nowMs - originalEnd) / DAY_MS) + 1;
@@ -1474,6 +1582,7 @@ export async function addRosterMembers(params: { adminToken: string; names: stri
     }
 
     bracket.totalPlayers = bracket.rosterMembers.length;
+    logAction(bracket,"Added "+names.length+" to the roster");
     updatedBracketId = bracket.id;
     return store;
   }, adminScope(params.adminToken));
@@ -1491,6 +1600,7 @@ export async function addRosterMembers(params: { adminToken: string; names: stri
 
 export function disableBracket(bracket: BracketRecord) {
   bracket.status = "disabled";
+  delete bracket.queued;
   bracket.isCurrentPublic = false;
   for (const round of bracket.rounds) {
     if (round.status === "live" || round.status === "upcoming") {
@@ -1524,7 +1634,9 @@ export async function markBracketAsCurrentPublic(adminToken: string) {
 
     for (const bracket of store.brackets) {
       bracket.isCurrentPublic = bracket.id === target.id;
+      if(bracket.isCurrentPublic) delete bracket.queued;
     }
+    logAction(target,"Published on the voting page");
     updatedBracketId = target.id;
 
     return store;
@@ -1580,6 +1692,7 @@ export async function clearMatchupVote(params: {
 
     targetMatchup.votes = nextVotes;
     targetMatchup.updatedAt = new Date().toISOString();
+    logAction(bracket,"Cleared a vote in matchup "+targetMatchup.slot);
     updatedBracketId = bracket.id;
 
     return store;
@@ -1653,6 +1766,7 @@ export async function resolveTieBreaker(params: {
     targetMatchup.winnerEntrantId = params.winnerEntrantId;
     targetMatchup.status = "closed";
     targetMatchup.updatedAt = nowIso;
+    logAction(bracket,"Resolved a tie in "+targetRound.label);
     setNextRoundParticipant(bracket, targetRoundIndex, targetMatchup.slot, params.winnerEntrantId);
 
     const roundResolved = settleRoundAfterTieResolution(bracket, targetRoundIndex, nowIso);
@@ -1707,7 +1821,7 @@ export function buildSnapshot(
         const hasVoted =
           currentRoundVotingMatchups.length > 0 &&
           currentRoundVotingMatchups.every((matchup) =>
-            matchup.votes.some((vote) => equivalentRosterIds.has(vote.rosterMemberId)),
+            (matchup.tiedVotes??matchup.votes).some((vote) => equivalentRosterIds.has(vote.rosterMemberId)),
           );
 
         return {
@@ -1721,6 +1835,7 @@ export function buildSnapshot(
 
   const rounds = bracket.rounds.map((round) => ({
     id: round.id,
+    overtime:round.overtime,
     number: round.number,
     label: round.label,
     startsAt: round.startsAt,
@@ -1749,7 +1864,7 @@ export function buildSnapshot(
           votedEntrantId: voted?.entrantId ?? null,
         },
         adminVotes: options?.includeAdminUrl
-          ? matchup.votes.map<AdminVoteEntry>((vote) => ({
+          ? [...(matchup.tiedVotes??[]), ...matchup.votes].map<AdminVoteEntry>((vote) => ({
               rosterMemberId: vote.rosterMemberId,
               rosterMemberName: rosterMap.get(vote.rosterMemberId)?.name ?? "Unknown voter",
               entrantId: vote.entrantId,
@@ -1813,15 +1928,12 @@ export function buildPublicSnapshot(
 
   const entrants = entrantMap(bracket);
   const rosterMemberId = options?.rosterMemberId ?? null;
-  const rosterMemberName =
-    rosterMemberId
-      ? (bracket.rosterMembers.find((member) => member.id === rosterMemberId)?.name ?? null)
-      : null;
+  const rosterMemberName = rosterMemberId
+    ? (bracket.rosterMembers.find((member) => member.id === rosterMemberId)?.name ?? null)
+    : null;
   const claimedRosterMemberIds = new Set(Object.values(bracket.voterBindings ?? {}));
   const rosterAliases = buildRosterAliasMap(bracket);
-  const equivalentRosterIds = rosterMemberId
-    ? (rosterAliases.get(rosterMemberId) ?? new Set([rosterMemberId]))
-    : null;
+  const equivalentRosterIds = rosterMemberId ? (rosterAliases.get(rosterMemberId) ?? new Set([rosterMemberId])) : null;
   const viewerAway = Boolean(
     rosterMemberId && bracket.rosterMembers.find((member) => member.id === rosterMemberId)?.away,
   );
@@ -1840,7 +1952,7 @@ export function buildPublicSnapshot(
         const hasVoted =
           currentRoundVotingMatchups.length > 0 &&
           currentRoundVotingMatchups.every((matchup) =>
-            matchup.votes.some((vote) => memberEquivalentIds.has(vote.rosterMemberId)),
+            (matchup.tiedVotes ?? matchup.votes).some((vote) => memberEquivalentIds.has(vote.rosterMemberId)),
           );
 
         if (member.away && !hasVoted) {
@@ -1855,6 +1967,7 @@ export function buildPublicSnapshot(
     : [];
 
   const rounds = bracket.rounds.map((round) => ({
+    overtime: round.overtime,
     number: round.number,
     label: round.label,
     startsAt: round.startsAt,
@@ -1864,10 +1977,12 @@ export function buildPublicSnapshot(
       const counts = voteCounts(matchup);
       const votesA = matchup.entrantAId ? (counts[matchup.entrantAId] ?? 0) : 0;
       const votesB = matchup.entrantBId ? (counts[matchup.entrantBId] ?? 0) : 0;
-      const voted =
-        equivalentRosterIds
-          ? matchup.votes.find((vote) => equivalentRosterIds.has(vote.rosterMemberId))
-          : null;
+      const voted = equivalentRosterIds
+        ? (matchup.votes.find((vote) => equivalentRosterIds.has(vote.rosterMemberId)) ??
+          (matchup.status === "closed"
+            ? matchup.tiedVotes?.find((v) => equivalentRosterIds.has(v.rosterMemberId))
+            : null))
+        : null;
       let votedSide: "A" | "B" | null = null;
       if (voted?.entrantId === matchup.entrantAId) {
         votedSide = "A";
@@ -1875,9 +1990,9 @@ export function buildPublicSnapshot(
         votedSide = "B";
       }
 
-      const entrantA = matchup.entrantAId ? entrants.get(matchup.entrantAId) ?? null : null;
-      const entrantB = matchup.entrantBId ? entrants.get(matchup.entrantBId) ?? null : null;
-      const winnerEntrant = matchup.winnerEntrantId ? entrants.get(matchup.winnerEntrantId) ?? null : null;
+      const entrantA = matchup.entrantAId ? (entrants.get(matchup.entrantAId) ?? null) : null;
+      const entrantB = matchup.entrantBId ? (entrants.get(matchup.entrantBId) ?? null) : null;
+      const winnerEntrant = matchup.winnerEntrantId ? (entrants.get(matchup.winnerEntrantId) ?? null) : null;
       // The page used to hide the split with CSS only, so anyone could read it
       // in the browser's developer tools before voting. Withhold it here.
       const countsHidden = matchup.status === "live" && !voted;
@@ -1886,12 +2001,8 @@ export function buildPublicSnapshot(
         slot: matchup.slot,
         ballot: matchup.status === "live" ? ballotKey(round, matchup) : null,
         status: matchup.status,
-        entrantA: entrantA
-          ? { name: entrantA.name, seed: entrantA.seed, imageUrl: entrantA.imageUrl }
-          : null,
-        entrantB: entrantB
-          ? { name: entrantB.name, seed: entrantB.seed, imageUrl: entrantB.imageUrl }
-          : null,
+        entrantA: entrantA ? { name: entrantA.name, seed: entrantA.seed, imageUrl: entrantA.imageUrl } : null,
+        entrantB: entrantB ? { name: entrantB.name, seed: entrantB.seed, imageUrl: entrantB.imageUrl } : null,
         winnerName: winnerEntrant?.name ?? null,
         votesA: countsHidden ? 0 : votesA,
         votesB: countsHidden ? 0 : votesB,
@@ -1943,6 +2054,19 @@ export function buildPublicSnapshot(
     totalVotes,
     selectedRosterMemberName: rosterMemberName,
     selectedRosterMemberAway: viewerAway,
+    ...(rosterMemberId
+      ? {
+          prediction: entrants.get(bracket.predictions?.[rosterMemberId] ?? "")?.name ?? null,
+          suggestion: bracket.suggestions?.[rosterMemberId] ?? null,
+        }
+      : {}),
+    ...(bracket.status === "completed"
+      ? {
+          correctPredictions: Object.values(bracket.predictions ?? {}).filter(
+            (id) => id === bracket.rounds.at(-1)?.matchups[0]?.winnerEntrantId,
+          ).length,
+        }
+      : {}),
   };
 }
 
@@ -1952,6 +2076,7 @@ export async function buildAdminSnapshot(bracket: BracketRecord, adminToken: str
     adminToken,
 
   });
+  snapshot.queued=bracket.queued && bracket.status==="live";
   const undoBlocked = bracket.status === "completed" && bracketKind(bracket) === "public";
   snapshot.undo =
     bracket.undo && !undoBlocked ? { action: bracket.undo.action, at: bracket.undo.at } : null;
@@ -1973,6 +2098,8 @@ export function buildPreviewSnapshot(input: CreateBracketInput): BracketSnapshot
   const previewBracket: BracketRecord = {
     id: `preview-${nanoid(8)}`,
     kind: input.kind ?? "public",
+    rules: input.rules,
+    queued: input.queued || undefined,
     title: input.title.trim(),
     slug: slugify(input.title) || `preview-${nanoid(4)}`,
     status: "live",

@@ -1,3 +1,5 @@
+import { Reminder } from "@/components/OfficeControls";
+import { advanceReadyBrackets } from "@/lib/workquiz/bracket";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -29,7 +31,7 @@ function TournamentRow({ tournament }: { tournament: AdminTournamentSummary }) {
     <div className="bw-tournament-row">
       <div>
         <div className="bw-tag-row">
-          <span className={tag.className}>{tag.label}</span>
+          <span className={tag.className}>{tournament.queued ? "Queued" : tag.label}</span>
           {tournament.isOnVoting && tournament.status !== "on-voting" ? (
             <span className="bw-tag bw-tag-lime">Shown on /voting</span>
           ) : null}
@@ -38,16 +40,20 @@ function TournamentRow({ tournament }: { tournament: AdminTournamentSummary }) {
         <p className="bw-muted">{details.join(" · ")}</p>
       </div>
       <div className="bw-btn-row">
-        <Link className="bw-btn bw-btn-lime" href={adminWorkspacePath(tournament.id)}>
+        <Link prefetch={false} className="bw-btn bw-btn-lime" href={adminWorkspacePath(tournament.id)}>
           Manage
         </Link>
         {tournament.status === "finished" ? (
-          <Link className="bw-btn bw-btn-outline" href={`/past/${encodeURIComponent(tournament.id)}`}>
+          <Link prefetch={false} className="bw-btn bw-btn-outline" href={`/past/${encodeURIComponent(tournament.id)}`}>
             Results
           </Link>
         ) : null}
         {tournament.kind === "public" ? (
-          <Link className="bw-btn bw-btn-outline" href={`/admin/new?template=${encodeURIComponent(tournament.id)}`}>
+          <Link
+            prefetch={false}
+            className="bw-btn bw-btn-outline"
+            href={`/admin/new?template=${encodeURIComponent(tournament.id)}`}
+          >
             Reuse
           </Link>
         ) : null}
@@ -74,6 +80,7 @@ export default async function AdminPage({
     }
   }
 
+  await advanceReadyBrackets();
   const tournaments = await listAdminTournaments();
   const active = tournaments.filter((entry) => ["on-voting", "running", "test"].includes(entry.status));
   const past = tournaments.filter((entry) => ["finished", "shut-down"].includes(entry.status));
@@ -87,13 +94,45 @@ export default async function AdminPage({
             <div className="bw-card-header-row">
               <div>
                 <div className="bw-panel-title">Tournaments</div>
-                <p className="bw-panel-sub">Every tournament you have created. Open one to manage it.</p>
+                <p className="bw-panel-sub">Manage a game, schedule the next one or review results.</p>
               </div>
               <Link className="bw-btn bw-btn-lime" href="/admin/new">
                 + New tournament
               </Link>
             </div>
 
+            <section className="bw-card bw-command">
+              <span className="bw-card-label">Host desk</span>
+              <h2>{active.find((g) => g.isOnVoting)?.title ?? "Between games"}</h2>
+              {active
+                .filter((t) => t.ties)
+                .map((t) => (
+                  <Link key={t.id} className="bw-record" href={adminWorkspacePath(t.id)}>
+                    {t.title} · {t.ties} tie decisions waiting →
+                  </Link>
+                ))}
+              <div className="bw-tools">
+                {active
+                  .filter((g) => g.isOnVoting && g.deadline)
+                  .map((g) => (
+                    <Reminder key={g.id} title={g.title} deadline={g.deadline!} />
+                  ))}
+                {Object.entries({
+                  calendar: "Calendar",
+                  analytics: "Insights",
+                  activity: "Activity",
+                  settings: "Office settings",
+                  backup: "Backups",
+                }).map(([tab, name]) => (
+                  <Link prefetch={false} className="bw-btn bw-btn-outline" key={tab} href={"/admin/tools?tab=" + tab}>
+                    {name}
+                  </Link>
+                ))}
+                <Link prefetch={false} className="bw-btn bw-btn-outline" href="/screen">
+                  TV display ↗
+                </Link>
+              </div>
+            </section>
             <div className="bw-card-title bw-tournament-group">Active</div>
             {active.length ? (
               active.map((tournament) => <TournamentRow key={tournament.id} tournament={tournament} />)

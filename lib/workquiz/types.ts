@@ -72,6 +72,7 @@ export interface VoteRecord {
 }
 
 export interface MatchupRecord {
+  tiedVotes?: VoteRecord[];
   id: string;
   slot: number;
   entrantAId: string | null;
@@ -83,6 +84,7 @@ export interface MatchupRecord {
 }
 
 export interface RoundRecord {
+  overtime?: boolean;
   id: string;
   number: number;
   label: string;
@@ -100,6 +102,11 @@ export interface RoundRecord {
 }
 
 export interface BracketRecord {
+  rules?: import("./office").Rules;
+  queued?: boolean;
+  predictions?: Record<string,string>;
+  suggestions?: Record<string,string>;
+  activity?: {at:string; text:string}[];
   id: string;
   kind?: BracketKind;
   title: string;
@@ -147,12 +154,15 @@ export interface BracketUndoRecord {
 }
 
 export interface StoreShape {
+  office?: import("./office").Office;
   brackets: BracketRecord[];
   /** Admin sessions issued before this time are refused ("sign out everywhere"). */
   adminSessionsValidAfter?: string;
 }
 
 export interface CreateBracketInput {
+  rules?: import("./office").Rules;
+  queued?: boolean;
   title: string;
   kind?: BracketKind;
   seedingMode: SeedingMode;
@@ -173,6 +183,9 @@ export type { AdminTournamentStatus };
 
 /** One row of the admin Tournaments list. */
 export interface AdminTournamentSummary {
+  queued?:boolean;
+  ties?:number;
+  deadline?:string;
   id: string;
   title: string;
   kind: BracketKind;
@@ -257,6 +270,7 @@ export interface BracketSnapshotRound {
 }
 
 export interface BracketSnapshot {
+  queued?:boolean;
   id: string;
   kind: BracketKind;
   title: string;
@@ -379,6 +393,7 @@ export interface PublicBracketSnapshotMatchup {
 }
 
 export interface PublicBracketSnapshotRound {
+  overtime?:boolean;
   number: number;
   label: string;
   startsAt: string;
@@ -393,6 +408,9 @@ export interface PublicBracketSnapshotRosterStatus {
 }
 
 export interface PublicBracketSnapshot {
+  prediction?: string | null;
+  correctPredictions?: number;
+  suggestion?: string | null;
   id: string;
   kind: BracketKind;
   title: string;

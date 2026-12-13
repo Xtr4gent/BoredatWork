@@ -1,4 +1,4 @@
-import { reservePhotoSearch } from "@/lib/workquiz/store";
+import { readStore, reservePhotoSearch } from "@/lib/workquiz/store";
 import { NextResponse } from "next/server";
 
 import { suggestEntrantPhotos } from "@/lib/workquiz/photo-scraper";
@@ -24,7 +24,8 @@ export async function POST(request: Request) {
 
   // Batch search is free. Only a deliberate single-photo retry may spend a credit.
   const retry = body.searchVariant === "alt" && names.length === 1;
-  const limit = Number(process.env.WORKQUIZ_DAILY_PHOTO_LIMIT ?? 20);
+  const ceiling = Number(process.env.WORKQUIZ_DAILY_PHOTO_LIMIT ?? 20);
+  const limit = retry ? Math.min(ceiling,(await readStore("metadata")).office?.photoLimit ?? ceiling) : 0;
   const suggestions = await suggestEntrantPhotos(names, {
     serperApiKey: retry ? process.env.SERPER_API_KEY : null,
     reserveSearch: async () => Number.isSafeInteger(limit) && limit > 0 && await reservePhotoSearch(limit).catch(() => false),
