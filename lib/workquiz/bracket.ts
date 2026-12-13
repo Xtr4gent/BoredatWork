@@ -2075,13 +2075,6 @@ export function buildPublicSnapshot(
           suggestion: bracket.suggestions?.[rosterMemberId] ?? null,
         }
       : {}),
-    ...(bracket.status === "completed" && bracket.predictions
-      ? {
-          correctPredictions: Object.values(bracket.predictions).filter(
-            (id) => id === bracket.rounds.at(-1)?.matchups[0]?.winnerEntrantId,
-          ).length,
-        }
-      : {}),
   };
 }
 

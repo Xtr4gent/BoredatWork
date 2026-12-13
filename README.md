@@ -121,11 +121,10 @@ Download full backups separately for off-site recovery. The Office cost display
 reads daily paid search reservations and game storage on demand. Enter monthly
 Railway usage manually. The deployment limit caps the in-app photo budget.
 
-Open /screen for a QR code, turnout and public matchups. It refreshes every 15
-seconds during visible live voting and every 30 seconds during a tie decision.
-Between games, the display and homepage check every 15 minutes while visible
-and on returning to the tab. Open /archive for completed results. The
+Between games the homepage checks every 15 minutes while visible and when
+you return to the tab. Search /archive for completed tournaments and open a
+bracket to see your saved picks on the device you voted from. The
 appearance button offers the optional light theme and installation help.
 Templates, setup drafts and appearance stay on the current browser. Use a
 trusted device for setup. Ballots require a connection and are never cached
-for offline submission. Copying a reminder or saving a PNG sends nothing.
+for offline submission. Copying a reminder sends nothing.

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PlayerTools } from "@/components/PlayerTools";
+import { Archive } from "@/components/Archive";
 import { calendar, defaults, standard, officeDay, nextDay, validOffice } from "@/lib/workquiz/office";
 import {
   advanceBracket,
@@ -14,6 +18,7 @@ import {
   adminScope,
 } from "@/lib/workquiz/bracket";
 import {
+  archiveSummaries,
   operatingInfo,
   recoveryCopy,
   readStore,
@@ -118,6 +123,10 @@ test("sudden death keeps old votes and rejects a stale click, first new vote dec
   assert.equal(result.status, "completed");
   assert.equal(result.rounds[0].matchups[0].winnerEntrantId, m.entrantAId);
   assert.equal(buildPublicSnapshot(result).totalVotes, 3);
+  const [card] = await archiveSummaries();
+  assert.equal(card.votes, 3);
+  assert.equal(card.winnerName, "Coffee");
+  assert(!("closest" in card || "upset" in card));
 });
 test("random tiebreaks finish all rounds and never change after settlement", async () => {
   await writeStore({ brackets: [] });
@@ -247,3 +256,56 @@ test("restores use new player identities throughout the game", async () => {
   assert.equal(clone.predictions?.[a], vote.entrantId);
   assert.equal(clone.suggestions?.[b], "Chips");
 });
+
+test("finished games keep the champion, personal prediction and picks without scores or highlights", async () => {
+  await writeStore({ brackets: [] });
+  const { bracket } = await createBracket({ ...base, ...future() });
+  const player = bracket.rosterMembers[0].id;
+  const first = bracket.rounds[0];
+  const match = first.matchups[0];
+  bracket.predictions = { [player]: match.entrantAId! };
+  match.votes.push({
+    id: "pick",
+    rosterMemberId: player,
+    entrantId: match.entrantAId!,
+    createdAt: first.startsAt,
+  });
+  advanceBracket(bracket, new Date(first.endsAt));
+  await writeStore({ brackets: [bracket] });
+  const view = buildPublicSnapshot(bracket, { rosterMemberId: player });
+  assert.equal(view.status, "completed");
+  assert.equal(view.prediction, "Coffee");
+  assert(!("correctPredictions" in view));
+  const html = renderToStaticMarkup(createElement(PlayerTools, { game: view }));
+  assert.match(html, /Champion<\/span><h2>Coffee/);
+  assert.match(html, /Predicted champion · Coffee/);
+  assert.match(html, /My picks/);
+  assert(html.includes(first.label + " · Coffee"));
+  assert.doesNotMatch(html, /correct|you called it|winner graphic/i);
+  const archive = renderToStaticMarkup(createElement(Archive, { games: await archiveSummaries() }));
+  assert.match(archive, /Search the archive/);
+  assert.match(archive, /Coffee/);
+  assert.doesNotMatch(archive, /most titles|biggest upset|closest contest/i);
+});
+
+test(
+  "upgrading cached archive cards preserves tournament records",
+  { skip: !process.env.DATABASE_URL },
+  async () => {
+    await writeStore({ brackets: [] });
+    const { bracket } = await createBracket({ ...base, ...future() });
+    const pool = globalThis.__workquizPgPool!;
+    const before = await readStore();
+    const original = (await pool.query("SELECT summary FROM workquiz_games WHERE id=$1", [bracket.id]))
+      .rows[0];
+    assert(original.summary);
+    await pool.query("UPDATE workquiz_games SET summary=summary || $2::jsonb WHERE id=$1", [
+      bracket.id,
+      { closest: { margin: 1 }, upset: null },
+    ]);
+    globalThis.__workquizPgEnsured = undefined;
+    assert.deepEqual(await readStore(), before);
+    const after = (await pool.query("SELECT summary FROM workquiz_games WHERE id=$1", [bracket.id])).rows[0];
+    assert.deepEqual(after, original);
+  },
+);

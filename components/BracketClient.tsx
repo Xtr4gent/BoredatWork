@@ -362,7 +362,6 @@ type BracketClientProps =
 export function BracketClient(props: BracketClientProps) {
   const { token, mode, initialSnapshot } = props;
   const [zoom, scale] = useState(100);
-  const [following, follow] = useState("");
   const startTouch = useRef<[number, number] | null>(null);
 
   const adminToken = props.mode === "admin" ? props.adminToken : undefined;
@@ -1383,12 +1382,6 @@ export function BracketClient(props: BracketClientProps) {
     return (
       <>
         <div className="bw-tools bw-board-tools">
-          <select aria-label="Follow a contender" value={following} onChange={(e) => follow(e.target.value)}>
-            <option value="">Follow a contender</option>
-            {snapshot.entrants.map((e) => (
-              <option key={e.seed}>{e.name}</option>
-            ))}
-          </select>
           <button
             type="button"
             className="bw-btn bw-btn-outline"
@@ -1439,15 +1432,7 @@ export function BracketClient(props: BracketClientProps) {
                       const matchupKey = publicView ? `slot-${matchup.slot}` : adminMatchup.id;
 
                       return (
-                        <details
-                          className={
-                            "bw-match-detail " +
-                            (following && [matchup.entrantA?.name, matchup.entrantB?.name].includes(following)
-                              ? "tracked"
-                              : "")
-                          }
-                          key={matchupKey}
-                        >
+                        <details className="bw-match-detail" key={matchupKey}>
                           <summary className={"bw-b-match " + (matchup.status === "live" ? "is-live" : "")}>
                             <div className={`bw-b-entry ${winnerA ? "winner" : winnerB ? "loser" : ""}`}>
                               <span className="bw-b-seed">{matchup.entrantA?.seed ?? ""}</span>

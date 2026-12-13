@@ -8,18 +8,6 @@ export function Archive({ games }: { games: PublicSummary[] }) {
   const hits = games.filter((g) =>
     [g.title, ...g.entrantNames].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const champions = new Map<string, number>();
-  for (const g of games)
-    if (g.winnerName) champions.set(g.winnerName, (champions.get(g.winnerName) ?? 0) + 1);
-  const top = [...champions].sort((a, b) => b[1] - a[1])[0];
-  const upset = games
-    .map((g) => g.upset)
-    .filter((v) => !!v)
-    .sort((a, b) => b.gap - a.gap)[0];
-  const close = games
-    .map((g) => g.closest)
-    .filter((v) => !!v)
-    .sort((a, b) => a.margin - b.margin)[0];
   return (
     <main className="bw-vote-app">
       <section className="bw-page bw-stack">
@@ -28,28 +16,6 @@ export function Archive({ games }: { games: PublicSummary[] }) {
           <Link href="/voting">Current game →</Link>
         </nav>
         <h1 className="bw-topic-title">Hall of Fame</h1>
-        <div className="bw-honours">
-          {top && (
-            <article className="bw-card">
-              <span className="eyebrow">Most titles</span>
-              <h2>{top[0]}</h2>
-              {top[1]} {top[1] === 1 ? "win" : "wins"}
-            </article>
-          )}
-          {upset && (
-            <article className="bw-card">
-              <span className="eyebrow">Biggest upset</span>
-              <h2>{upset.name}</h2>Beat {upset.opponent} · {upset.gap} seeds apart
-            </article>
-          )}
-          {close && (
-            <article className="bw-card">
-              <span className="eyebrow">Closest contest</span>
-              <h2>{close.name}</h2>vs {close.opponent} ·{" "}
-              {close.margin === 0 ? "Tiebreak" : close.margin + " vote margin"}
-            </article>
-          )}
-        </div>
         <label>
           Find a tournament or contender
           <input

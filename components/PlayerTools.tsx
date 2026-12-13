@@ -1,35 +1,6 @@
 "use client";
 import { useState } from "react";
 import type { PublicBracketSnapshot as Game } from "@/lib/workquiz/types";
-function poster(title: string, winner: string, votes: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1200;
-  canvas.height = 675;
-  const c = canvas.getContext("2d");
-  if (!c) return;
-  const style = getComputedStyle(document.documentElement);
-  const colour = (name: string) => style.getPropertyValue(name).trim();
-  c.fillStyle = colour("--bg");
-  c.fillRect(0, 0, 1200, 675);
-  c.strokeStyle = colour("--accent");
-  c.lineWidth = 4;
-  c.strokeRect(32, 32, 1136, 611);
-  c.textAlign = "center";
-  for (const [text, y, size, ink] of [
-    ["BORED@WORK   /   CHAMPION", 142, 36, "--accent"],
-    [title, 256, 56, "--text"],
-    [winner, 410, 104, "--accent"],
-    [votes + " votes   •   " + location.host, 558, 32, "--text"],
-  ] as const) {
-    c.font = "bold " + size + "px " + colour("--font-display") + ", sans-serif";
-    c.fillStyle = colour(ink);
-    c.fillText(text, 600, y, 1040);
-  }
-  const link = document.createElement("a");
-  link.href = canvas.toDataURL("image/png");
-  link.download = "champion.png";
-  link.click();
-}
 export function PlayerTools({
   game,
   onSaved,
@@ -46,7 +17,7 @@ export function PlayerTools({
     r.matchups.flatMap((m) => {
       const side = m.voteState.votedSide;
       const name = side === "A" ? m.entrantA?.name : side === "B" ? m.entrantB?.name : null;
-      return name ? [{ name, label: r.label, winner: m.winnerName }] : [];
+      return name ? [{ name, label: r.label }] : [];
     }),
   );
   const canPlay =
@@ -81,19 +52,6 @@ export function PlayerTools({
         <div className="bw-winner">
           <span className="eyebrow">Champion</span>
           <h2>{winner}</h2>
-          {game.correctPredictions !== undefined && (
-            <p>
-              {game.correctPredictions} correct {game.correctPredictions === 1 ? "prediction" : "predictions"}{" "}
-              {prediction === winner ? "· You called it!" : ""}
-            </p>
-          )}
-          <button
-            type="button"
-            className="bw-btn bw-btn-outline"
-            onClick={() => poster(game.title, winner, game.totalVotes)}
-          >
-            Save winner graphic ↓
-          </button>
         </div>
       )}
       {canPlay &&
@@ -126,25 +84,13 @@ export function PlayerTools({
         )}
       {(prediction || picks.length > 0) && (
         <details>
-          <summary>
-            My picks
-            {picks.some((p) => p.winner)
-              ? " · " +
-                picks.filter((p) => p.winner === p.name).length +
-                " of " +
-                picks.filter((p) => p.winner).length +
-                " correct"
-              : prediction
-                ? " · " + prediction
-                : ""}
-          </summary>
+          <summary>My picks</summary>
           {prediction && <p>Predicted champion · {prediction}</p>}
           {picks.map((p, i) => (
             <div className="bw-record" key={i}>
               <span>
                 {p.label} · {p.name}
               </span>
-              <b>{p.winner ? (p.name === p.winner ? "Correct ✓" : "Out") : "Pending"}</b>
             </div>
           ))}
         </details>
