@@ -93,6 +93,10 @@ Long reports have a tournament title filter and paged links. Office edits
 are shared across Directory, Game defaults and Costs. Save before leaving
 Office. The appearance button sits in the header on smaller admin screens.
 
+The navigation interaction test in npm test uses installed Chrome or Chromium.
+Set CHROME_PATH if your binary is elsewhere. It runs against local components
+with synthetic data, skips when no browser is installed, and needs no server.
+
 ## Office tools
 
 The host desk at /admin links to /admin/tools. Set the office name, player groups,

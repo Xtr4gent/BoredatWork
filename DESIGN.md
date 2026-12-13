@@ -49,6 +49,8 @@ Rules:
 - Surfaces: `.bw-card`, `.bw-section-panel` with `.bw-panel-title` + `.bw-panel-sub`.
 - Admin layout: `.bw-admin-app` > `.bw-admin-nav` + `.bw-admin-main` (`.bw-sidebar` + `.bw-admin-content`).
 
+- Admin subviews use .bw-subnav with wrapping buttons, a visible selected edge and arrow-key navigation. Group related controls in one panel and page long lists with .bw-list-controls above the rows.
+
 ## Spacing and shape
 - **Base unit:** 8px; comfortable density.
 - **Radius:** pills `999px`; buttons, inputs and rows `10-12px`; cards `14-16px`.
@@ -71,6 +73,7 @@ Rules:
 ## Decisions Log
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-13 | Split long admin pages into tabs and searchable lists | Keep voting and host actions within reach on phones and desktop |
 | 2026-12-13 | Added a light palette, TV display and host tools | Gabe requested both themes, public and organiser features |
 | 2026-04-21 | Restored the warm paper visual system from the provided reference file | User asked for the site to match the exact supplied design |
 | 2026-04-21 | Standardized on Barlow Condensed + Instrument Sans | Matches the supplied layout and preserves the sports-bracket feel |

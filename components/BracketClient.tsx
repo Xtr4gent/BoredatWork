@@ -1668,7 +1668,8 @@ export function BracketClient(props: BracketClientProps) {
                   and gets told their name is taken.
                 </p>
                 <AdminList
-                  label="devices" size={4}
+                  label="devices"
+                  size={4}
                   terms={watch?.members.map((m) =>
                     [m.name, m.agent, m.browserLabel, m.networkLabel].join(" "),
                   )}
