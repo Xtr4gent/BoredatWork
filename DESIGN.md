@@ -73,6 +73,7 @@ Rules:
 ## Decisions Log
 | Date | Decision | Rationale |
 |------|----------|-----------|
+| 2026-12-13 | Simplified voting, results and archive views | Keep voting, personal picks, predictions, bracket zoom and search in focus |
 | 2026-12-13 | Split long admin pages into tabs and searchable lists | Keep voting and host actions within reach on phones and desktop |
 | 2026-12-13 | Added a light palette, TV display and host tools | Gabe requested both themes, public and organiser features |
 | 2026-04-21 | Restored the warm paper visual system from the provided reference file | User asked for the site to match the exact supplied design |

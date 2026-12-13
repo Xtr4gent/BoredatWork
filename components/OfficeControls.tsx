@@ -191,7 +191,7 @@ export function OfficeControls({
           <section className="bw-card">
             <h2>Game defaults</h2>
             <label>
-              Office name on the homepage and TV
+              Office name on the homepage
               <input maxLength={50} value={o.name} onChange={(e) => set({ ...o, name: e.target.value })} />
             </label>
             <RuleFields rules={o.rules} change={(rules) => set({ ...o, rules })} />

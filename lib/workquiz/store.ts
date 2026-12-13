@@ -112,37 +112,21 @@ export function nextTransition(game: BracketRecord) {
 function summary(game: BracketRecord) {
   const final = game.rounds.at(-1);
   const winner = final?.status === "closed" && final.matchups[0]?.winnerEntrantId;
-  const stats = winner
-    ? game.rounds.flatMap((round) =>
-        round.matchups.flatMap((m) => {
-          if (!m.entrantAId || !m.entrantBId || !m.winnerEntrantId) return [];
-          const a = game.entrants.find((e) => e.id === m.winnerEntrantId);
-          const b = game.entrants.find(
-            (e) => e.id === (m.winnerEntrantId === m.entrantAId ? m.entrantBId : m.entrantAId),
-          );
-          if (!a || !b) return [];
-          const ballots = m.tiedVotes ? [...m.tiedVotes, ...m.votes] : m.votes;
-          const votes = ballots.filter((v) => v.entrantId === a.id).length;
-          return [
-            {
-              name: a.name,
-              opponent: b.name,
-              margin: Math.abs(2 * votes - ballots.length),
-              votes: ballots.length,
-              gap: a.seed - b.seed,
-            },
-          ];
-        }),
-      )
-    : [];
+  let votes = 0;
+  if (winner) {
+    for (const round of game.rounds) {
+      for (const match of round.matchups) {
+        if (match.entrantAId && match.entrantBId && match.winnerEntrantId)
+          votes += match.votes.length + (match.tiedVotes?.length ?? 0);
+      }
+    }
+  }
   return {
     id: game.id,
     title: game.title,
     next: nextTransition(game),
     label: game.rounds.find((r) => r.status !== "closed")?.label,
-    closest: stats.filter((m) => m.votes).sort((a, b) => a.margin - b.margin)[0] ?? null,
-    upset: stats.filter((m) => m.gap > 0 && m.votes).sort((a, b) => b.gap - a.gap)[0] ?? null,
-    votes: stats.reduce((n, m) => n + m.votes, 0),
+    votes,
     phase: game.rounds.find((r) => r.status !== "closed")?.status ?? "closed",
     live: game.rounds.some((r) => r.status === "live"),
     winnerName: winner ? game.entrants.find((e) => e.id === winner)?.name : null,
@@ -222,6 +206,11 @@ async function initialize() {
       );
       for (const { data } of missing.rows)
         await client.query("UPDATE workquiz_games SET summary=$1 WHERE id=$2", [summary(data), data.id]);
+      // Trim cached highlights in place. No need to load historical ballots into the app.
+      await client.query(`
+        UPDATE workquiz_games SET summary = summary - 'closest' - 'upset'
+        WHERE summary ? 'closest' OR summary ? 'upset'
+      `);
       return;
     }
     await client.query("INSERT INTO workquiz_store(id,data) VALUES ('default',$1) ON CONFLICT DO NOTHING", [

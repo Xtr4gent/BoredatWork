@@ -83,9 +83,6 @@ export default async function AdminPage({
                     {name}
                   </Link>
                 ))}
-                <Link prefetch={false} className="bw-btn bw-btn-outline" href="/screen">
-                  TV display ↗
-                </Link>
               </div>
             </section>
             <TournamentBrowser tournaments={tournaments} />

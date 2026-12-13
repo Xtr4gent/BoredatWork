@@ -138,9 +138,6 @@ export default function LandingPageClient({ initial, office, pastTopics }: Landi
         <Link prefetch={false} href="/archive">
           Hall of Fame
         </Link>
-        <Link prefetch={false} href="/screen">
-          TV view
-        </Link>
       </nav>
 
       <div className={`live-strip ${isLive ? "live-strip--on" : "live-strip--off"}`}>
